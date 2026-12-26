@@ -3,7 +3,7 @@ import { json } from "@/lib/http";
 import { readInitData, telegramAuthRequired, verifyTelegramInitData, type TelegramIdentity } from "@/lib/telegram";
 
 function syncToken(): string {
-  return process.env.LOFT25_SO_SYNC_TOKEN?.trim() ?? "";
+  return (process.env.LOFT25_SO_SYNC_TOKEN ?? "").trim();
 }
 
 function digest(value: string): Buffer {
@@ -16,9 +16,11 @@ function tokensMatch(provided: string, expected: string): boolean {
 }
 
 export function readSyncToken(request: Request): string {
-  const header = request.headers.get("authorization") ?? "";
-  if (header.toLowerCase().startsWith("bearer ")) return header.slice(7).trim();
-  return request.headers.get("x-so-sync-token")?.trim() ?? "";
+  const authorization = (request.headers.get("authorization") ?? "").trim();
+  if (authorization.toLowerCase().startsWith("bearer ")) {
+    return authorization.slice(7).trim();
+  }
+  return (request.headers.get("x-so-sync-token") ?? "").trim();
 }
 
 export function hasValidSyncToken(request: Request): boolean {
