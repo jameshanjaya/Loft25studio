@@ -109,7 +109,7 @@ h2 { font-size: 18px; }
   border-radius: 18px;
 }
 
-.tabs button, .session-pills button, .ghost, .add-btn, .icon-btn {
+.tabs button, .ghost, .add-btn, .icon-btn {
   border: 0;
   background: transparent;
   color: var(--ink);
@@ -121,7 +121,7 @@ h2 { font-size: 18px; }
   font-weight: 700;
 }
 
-.tabs button.active, .session-pills button.active, .primary {
+.tabs button.active, .primary {
   background: var(--matcha);
   color: white;
 }
@@ -144,16 +144,6 @@ h2 { font-size: 18px; }
 }
 
 .meta-grid strong { font-size: 15px; }
-
-.session-pills { border: 0; margin: 0; padding: 0; }
-.session-pills legend { margin-bottom: 8px; font-weight: 700; }
-.session-pills > div { display: grid; gap: 8px; }
-.session-pills button {
-  min-height: 48px;
-  border-radius: 16px;
-  background: var(--cream);
-  font-weight: 700;
-}
 
 .item-list, .extras, .history { display: grid; gap: 12px; }
 

@@ -59,11 +59,7 @@ export function sessionLabel(session: string): string {
   return SESSIONS.find((item) => item.id === session)?.label ?? session;
 }
 
-export function defaultSessionForHour(hour: number): SessionId {
-  if (hour < 13) return "opening";
-  if (hour >= 18) return "closing";
-  return "midday";
-}
+export const DEFAULT_SESSION: SessionId = "closing";
 
 export function jakartaParts(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -99,10 +95,6 @@ export function formatWibDisplay(date = new Date()): { date: string; time: strin
     date: `${p.day}/${p.month}/${p.year}`,
     time: `${p.hour}:${p.minute}:${p.second} WIB`,
   };
-}
-
-export function jakartaHour(date = new Date()): number {
-  return Number(jakartaParts(date).hour);
 }
 
 export function parseDecimal(raw: string): number | null {

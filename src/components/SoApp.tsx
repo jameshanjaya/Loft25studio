@@ -3,17 +3,15 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   CUP_ITEMS,
+  DEFAULT_SESSION,
   EXTRA_UNITS,
   MATCHA_ITEMS,
   MATCHA_PACK_SIZE_GRAMS,
   OUTLET_CODE,
   OUTLET_LABEL,
-  SESSIONS,
-  defaultSessionForHour,
   formatMatchaBreakdown,
   formatMatchaTotal,
   formatWibDisplay,
-  jakartaHour,
   makeMatchaCount,
   parseDecimal,
   parseInteger,
@@ -21,7 +19,6 @@ import {
   parseOptionalInteger,
   type ExtraUnit,
   type MatchaCount,
-  type SessionId,
   type SoSubmission,
 } from "@/lib/so";
 
@@ -95,7 +92,6 @@ export function SoApp() {
   const [telegramChecked, setTelegramChecked] = useState(false);
   const [reporterName, setReporterName] = useState("");
   const [clock, setClock] = useState({ date: "—", time: "—" });
-  const [session, setSession] = useState<SessionId>("midday");
   const [matcha, setMatcha] = useState({ matcha_mori: emptyMatcha, matcha_hikari: emptyMatcha });
   const [cups, setCups] = useState(emptyCups);
   const [extras, setExtras] = useState<ExtraDraft[]>([]);
@@ -157,7 +153,6 @@ export function SoApp() {
       setClock(formatWibDisplay());
     };
     tick();
-    setSession(defaultSessionForHour(jakartaHour()));
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, []);
@@ -261,7 +256,7 @@ export function SoApp() {
         headers: apiHeaders(true),
         body: JSON.stringify({
           outlet: OUTLET_CODE,
-          session,
+          session: DEFAULT_SESSION,
           reporter_name: reporterName.trim(),
           telegram_user_id: telegramId,
           matcha_mori: {
@@ -299,7 +294,6 @@ export function SoApp() {
     setErrors({});
     setSubmitError("");
     setSuccess(null);
-    setSession(defaultSessionForHour(jakartaHour()));
     setTab("form");
   }
 
@@ -311,7 +305,6 @@ export function SoApp() {
     resetForm();
   }
 
-  const sessionLabel = SESSIONS.find((item) => item.id === session)?.label ?? session;
   const blockedOutsideTelegram = telegramRequired && telegramChecked && !telegramInitData;
 
   if (blockedOutsideTelegram) {
@@ -384,7 +377,6 @@ export function SoApp() {
           <h2>#{success.id}</h2>
           <p className="muted">{success.created_at_wib}</p>
           <dl className="summary-list">
-            <div><dt>Sesi</dt><dd>{success.session_label}</dd></div>
             <div><dt>Pelapor</dt><dd>{success.reporter_name}</dd></div>
             <div><dt>Matcha Mori</dt><dd>{formatMatchaBreakdown(success.matcha_mori)}</dd></div>
             <div><dt>Matcha Hikari</dt><dd>{formatMatchaBreakdown(success.matcha_hikari)}</dd></div>
@@ -417,22 +409,6 @@ export function SoApp() {
               <small>Asia/Jakarta</small>
             </div>
           </div>
-
-          <fieldset className="session-pills">
-            <legend>Sesi SO</legend>
-            <div>
-              {SESSIONS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={session === item.id ? "active" : ""}
-                  onClick={() => setSession(item.id)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </fieldset>
 
           <section className="item-list">
             <h2>4 Item Wajib Loft25</h2>
@@ -598,7 +574,6 @@ export function SoApp() {
             <article key={entry.id} className="card history-card">
               <div className="history-top">
                 <strong>#{entry.id}</strong>
-                <span>{entry.session_label}</span>
               </div>
               <p className="muted">{entry.created_at_wib} · {entry.reporter_name}</p>
               <ul>
@@ -625,7 +600,6 @@ export function SoApp() {
             <p className="muted">Pastikan pack, sisa gram, dan hitungan cup sudah benar sebelum dikirim.</p>
             <dl className="summary-list">
               <div><dt>Pelapor</dt><dd>{reporterName.trim()}</dd></div>
-              <div><dt>Sesi</dt><dd>{sessionLabel}</dd></div>
               <div><dt>Waktu</dt><dd>{clock.date} {clock.time}</dd></div>
               <div><dt>Matcha Mori</dt><dd>{formatMatchaBreakdown(parsedMatcha.matcha_mori)}</dd></div>
               <div><dt>Matcha Hikari</dt><dd>{formatMatchaBreakdown(parsedMatcha.matcha_hikari)}</dd></div>

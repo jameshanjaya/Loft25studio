@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SESSION,
   EXTRA_UNITS,
   isExtraUnit,
   isSessionId,
@@ -103,8 +104,9 @@ export function validateSubmission(body: unknown): { ok: true; data: ValidatedSo
   }
   const input = body as Record<string, unknown>;
 
-  if (!isSessionId(input.session)) {
-    return { ok: false, error: "Sesi SO wajib dipilih." };
+  const session = input.session == null || input.session === "" ? DEFAULT_SESSION : input.session;
+  if (!isSessionId(session)) {
+    return { ok: false, error: "Sesi SO tidak valid." };
   }
 
   const reporter = asTrimmedString(input.reporter_name, MAX_NAME);
@@ -156,7 +158,7 @@ export function validateSubmission(body: unknown): { ok: true; data: ValidatedSo
   return {
     ok: true,
     data: {
-      session: input.session,
+      session,
       reporter_name: reporter,
       telegram_user_id: telegramId,
       matcha_mori: mori,
