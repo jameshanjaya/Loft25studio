@@ -1,0 +1,186 @@
+import {
+  EXTRA_UNITS,
+  isExtraUnit,
+  isSessionId,
+  makeMatchaCount,
+  parseDecimal,
+  parseInteger,
+  type ExtraItem,
+  type MatchaCount,
+  type SessionId,
+} from "./so";
+
+const MAX_NAME = 80;
+const MAX_NOTES = 280;
+const MAX_EXTRA = 20;
+
+export type ValidatedSo = {
+  session: SessionId;
+  reporter_name: string;
+  telegram_user_id: string | null;
+  matcha_mori: MatchaCount;
+  matcha_hikari: MatchaCount;
+  cup_12oz_pcs: number;
+  cup_22oz_pcs: number;
+  extra_items: ExtraItem[];
+  notes: string;
+};
+
+function asTrimmedString(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > max) return null;
+  return trimmed;
+}
+
+function asOptionalNotes(value: unknown): string | null {
+  if (value == null) return "";
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_NOTES) return null;
+  return trimmed;
+}
+
+function asTelegramId(value: unknown): string | null | undefined {
+  if (value == null || value === "") return null;
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) return String(value);
+  if (typeof value === "string" && /^\d{1,20}$/.test(value.trim())) return value.trim();
+  return undefined;
+}
+
+function asNumberField(value: unknown, kind: "decimal" | "integer"): number | null {
+  if (value == null || value === "") {
+    return kind === "integer" ? 0 : 0;
+  }
+  if (typeof value === "number") {
+    if (kind === "integer") {
+      if (!Number.isInteger(value) || value < 0 || value > 1_000_000) return null;
+      return value;
+    }
+    if (!Number.isFinite(value) || value < 0 || value > 1_000_000) return null;
+    return Math.round(value * 1000) / 1000;
+  }
+  if (typeof value === "string") {
+    return kind === "integer" ? parseInteger(value) : parseDecimal(value);
+  }
+  return null;
+}
+
+function asRequiredNumber(value: unknown, kind: "decimal" | "integer"): number | null {
+  if (value == null || value === "") return null;
+  return asNumberField(value, kind);
+}
+
+function nestedRecord(value: unknown): Record<string, unknown> | null {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function asMatchaCount(
+  input: Record<string, unknown>,
+  nestedKey: "matcha_mori" | "matcha_hikari",
+): MatchaCount | null {
+  const nested = nestedRecord(input[nestedKey]);
+  const packsRaw = nested?.packs ?? input[`${nestedKey}_packs`];
+  const looseRaw = nested?.loose_grams ?? input[`${nestedKey}_loose_grams`];
+  const legacyTotal = input[`${nestedKey}_gram`];
+
+  if (packsRaw == null && looseRaw == null && legacyTotal != null && legacyTotal !== "") {
+    const total = asRequiredNumber(legacyTotal, "decimal");
+    if (total == null) return null;
+    return makeMatchaCount(0, total);
+  }
+
+  const packs = asNumberField(packsRaw ?? 0, "integer");
+  const loose = asNumberField(looseRaw ?? 0, "decimal");
+  if (packs == null || loose == null) return null;
+  return makeMatchaCount(packs, loose);
+}
+
+export function validateSubmission(body: unknown): { ok: true; data: ValidatedSo } | { ok: false; error: string } {
+  if (body == null || typeof body !== "object") {
+    return { ok: false, error: "Data SO tidak valid." };
+  }
+  const input = body as Record<string, unknown>;
+
+  if (!isSessionId(input.session)) {
+    return { ok: false, error: "Sesi SO wajib dipilih." };
+  }
+
+  const reporter = asTrimmedString(input.reporter_name, MAX_NAME);
+  if (!reporter) {
+    return { ok: false, error: "Nama pelapor wajib diisi." };
+  }
+
+  const telegramId = asTelegramId(input.telegram_user_id);
+  if (telegramId === undefined) {
+    return { ok: false, error: "ID Telegram tidak valid." };
+  }
+
+  const mori = asMatchaCount(input, "matcha_mori");
+  const hikari = asMatchaCount(input, "matcha_hikari");
+  const cup12 = asRequiredNumber(input.cup_12oz_pcs, "integer");
+  const cup22 = asRequiredNumber(input.cup_22oz_pcs, "integer");
+  if (mori == null || hikari == null) {
+    return { ok: false, error: "Pack matcha harus angka bulat, dan gram sisa harus angka 0 atau lebih." };
+  }
+  if (cup12 == null || cup22 == null) {
+    return { ok: false, error: "Cup 12oz dan Cup 22oz harus angka bulat 0 atau lebih." };
+  }
+
+  const notes = asOptionalNotes(input.notes);
+  if (notes == null) {
+    return { ok: false, error: "Catatan terlalu panjang." };
+  }
+
+  const extraRaw = input.extra_items ?? [];
+  if (!Array.isArray(extraRaw) || extraRaw.length > MAX_EXTRA) {
+    return { ok: false, error: "Item tambahan tidak valid." };
+  }
+
+  const extra_items: ExtraItem[] = [];
+  for (const row of extraRaw) {
+    if (row == null || typeof row !== "object") {
+      return { ok: false, error: "Item tambahan tidak valid." };
+    }
+    const item = row as Record<string, unknown>;
+    const name = asTrimmedString(item.name, MAX_NAME);
+    const unit = item.unit;
+    const qty = asRequiredNumber(item.qty, unit === "pcs" || unit === "pack" || unit === "kaleng" ? "integer" : "decimal");
+    if (!name || !isExtraUnit(unit) || qty == null) {
+      return { ok: false, error: `Item tambahan harus punya nama, jumlah ≥ 0, dan satuan ${EXTRA_UNITS.join(" / ")}.` };
+    }
+    extra_items.push({ name, qty, unit });
+  }
+
+  return {
+    ok: true,
+    data: {
+      session: input.session,
+      reporter_name: reporter,
+      telegram_user_id: telegramId,
+      matcha_mori: mori,
+      matcha_hikari: hikari,
+      cup_12oz_pcs: cup12,
+      cup_22oz_pcs: cup22,
+      extra_items,
+      notes,
+    },
+  };
+}
+
+export function parseLimit(raw: string | null): number | null {
+  if (raw == null || raw === "") return 50;
+  if (!/^\d+$/.test(raw)) return null;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 200) return null;
+  return value;
+}
+
+export function parseAfterId(raw: string | null): number | null | undefined {
+  if (raw == null || raw === "") return undefined;
+  if (!/^\d+$/.test(raw)) return null;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) return null;
+  return value;
+}
