@@ -1,5 +1,6 @@
 import { sql } from "@/lib/db";
 import { json, optionsResponse } from "@/lib/http";
+import { clientKey, rateLimit } from "@/lib/rate-limit";
 import {
   MATCHA_PACK_SIZE_GRAMS,
   OUTLET_CODE,
@@ -13,6 +14,43 @@ import {
 import { parseAfterId, parseLimit, validateSubmission } from "@/lib/validate";
 
 export const dynamic = "force-dynamic";
+
+const MAX_BODY_BYTES = 16_384;
+const GET_LIMIT_PER_MINUTE = 60;
+const POST_LIMIT_PER_MINUTE = 20;
+
+function tooManyRequests(retryAfterSec: number) {
+  return json(
+    { ok: false, error: "Terlalu banyak permintaan. Coba lagi sebentar." },
+    429,
+    { "Retry-After": String(retryAfterSec) },
+  );
+}
+
+async function readJsonBody(request: Request): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
+  const declared = request.headers.get("content-length");
+  if (declared != null && declared !== "") {
+    const length = Number(declared);
+    if (!Number.isFinite(length) || length < 0) {
+      return { ok: false, response: json({ ok: false, error: "Data SO tidak valid." }, 400) };
+    }
+    if (length > MAX_BODY_BYTES) {
+      return { ok: false, response: json({ ok: false, error: "Data SO terlalu besar." }, 413) };
+    }
+  }
+
+  const buffer = await request.arrayBuffer();
+  if (buffer.byteLength > MAX_BODY_BYTES) {
+    return { ok: false, response: json({ ok: false, error: "Data SO terlalu besar." }, 413) };
+  }
+
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    return { ok: true, body: JSON.parse(text) as unknown };
+  } catch {
+    return { ok: false, response: json({ ok: false, error: "Data SO harus JSON." }, 400) };
+  }
+}
 
 type Row = {
   id: string | number;
@@ -84,6 +122,9 @@ export function OPTIONS() {
 
 export async function GET(request: Request) {
   try {
+    const limited = rateLimit(`so:get:${clientKey(request)}`, GET_LIMIT_PER_MINUTE);
+    if (!limited.ok) return tooManyRequests(limited.retryAfterSec);
+
     const url = new URL(request.url);
     const limit = parseLimit(url.searchParams.get("limit"));
     const afterId = parseAfterId(url.searchParams.get("after_id"));
@@ -114,19 +155,13 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const length = Number(request.headers.get("content-length") ?? "0");
-    if (Number.isFinite(length) && length > 16_384) {
-      return json({ ok: false, error: "Data SO terlalu besar." }, 413);
-    }
+    const limited = rateLimit(`so:post:${clientKey(request)}`, POST_LIMIT_PER_MINUTE);
+    if (!limited.ok) return tooManyRequests(limited.retryAfterSec);
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return json({ ok: false, error: "Data SO harus JSON." }, 400);
-    }
+    const raw = await readJsonBody(request);
+    if (!raw.ok) return raw.response;
 
-    const parsed = validateSubmission(body);
+    const parsed = validateSubmission(raw.body);
     if (!parsed.ok) {
       return json({ ok: false, error: parsed.error }, 400);
     }

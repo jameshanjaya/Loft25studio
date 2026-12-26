@@ -6,8 +6,8 @@ export const corsHeaders: Record<string, string> = {
   "Cache-Control": "no-store",
 };
 
-export function json(data: unknown, status = 200): Response {
-  return Response.json(data, { status, headers: corsHeaders });
+export function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
+  return Response.json(data, { status, headers: { ...corsHeaders, ...extraHeaders } });
 }
 
 export function optionsResponse(): Response {
