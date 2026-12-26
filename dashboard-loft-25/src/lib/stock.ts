@@ -9,8 +9,18 @@ export type StockItemInput = {
   qty: number | null;
   incomingQty: number;
   threshold: number;
+  consumption14dQty?: number | null;
+  avgDailyQty?: number | null;
+  forecast7dQty?: number | null;
+  buffer3dQty?: number | null;
+  targetStock?: number | null;
+  rawNeedQty?: number | null;
   recommendedPoQty: number | null;
+  recommendedPoIsWeeklyBaseline?: boolean;
   poReason: string;
+  status?: StockStatus | null;
+  orderPack?: number | null;
+  orderPackLabel?: string | null;
 };
 
 export type StockItem = {
@@ -19,9 +29,19 @@ export type StockItem = {
   qty: number | null;
   incomingQty: number;
   threshold: number;
+  consumption14dQty: number | null;
+  avgDailyQty: number | null;
+  forecast7dQty: number | null;
+  buffer3dQty: number | null;
+  targetStock: number | null;
+  rawNeedQty: number | null;
+  coverDays: number | null;
   recommendedPoQty: number | null;
+  recommendedPoIsWeeklyBaseline: boolean;
   poReason: string;
   status: StockStatus;
+  orderPack: number | null;
+  orderPackLabel: string | null;
 };
 
 export const WEEKDAYS = [
@@ -73,11 +93,35 @@ export function computeStatus(qty: number | null, threshold: number): StockStatu
   return "AMAN";
 }
 
+export function coverDays(qty: number | null, forecast7dQty: number | null): number | null {
+  if (qty === null || forecast7dQty === null || forecast7dQty <= 0) return null;
+  return qty / (forecast7dQty / 7);
+}
+
+export function computeForecastStatus(
+  qty: number | null,
+  threshold: number,
+  forecast7dQty: number | null,
+  storedStatus?: string | null,
+): StockStatus {
+  if (qty === null) return "BELUM SO";
+  if (storedStatus && (STATUSES as readonly string[]).includes(storedStatus)) {
+    return storedStatus as StockStatus;
+  }
+  if (forecast7dQty !== null && forecast7dQty > 0) {
+    if (qty < forecast7dQty) return "KRITIS";
+    if (qty - forecast7dQty <= threshold) return "PERLU PO";
+    return "AMAN";
+  }
+  return computeStatus(qty, threshold);
+}
+
 export function defaultPoAdvice(
   qty: number | null,
   threshold: number,
+  forecast7dQty: number | null = null,
 ): { recommendedPoQty: number | null; poReason: string } {
-  const status = computeStatus(qty, threshold);
+  const status = computeForecastStatus(qty, threshold, forecast7dQty);
   if (status === "BELUM SO") {
     return { recommendedPoQty: null, poReason: "Menunggu SO awal & data POS" };
   }
@@ -118,8 +162,17 @@ export function formatQty(value: number, unit: string): string {
 }
 
 export function formatPoQty(value: number | null, unit: string, status: StockStatus): string {
-  if (status === "AMAN" || status === "BELUM SO" || value === null) return "-";
+  if (value === null || (status === "AMAN" && value === 0)) return "-";
   return formatQty(value, unit);
+}
+
+export function formatCoverDays(value: number | null): string {
+  if (value === null) return "—";
+  const formatted = new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: 1,
+    minimumFractionDigits: 1,
+  }).format(value);
+  return `${formatted} hari`;
 }
 
 export function formatWib(date: Date): string {

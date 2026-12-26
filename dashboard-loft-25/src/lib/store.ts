@@ -1,6 +1,7 @@
 import { sql, withTransaction } from "@/lib/db";
 import {
-  computeStatus,
+  computeForecastStatus,
+  coverDays,
   defaultPoAdvice,
   formatWib,
   toNumber,
@@ -20,8 +21,18 @@ type ItemRow = {
   qty: string | number | null;
   incoming_qty: string | number | null;
   threshold: string | number;
+  consumption_14d_qty: string | number | null;
+  avg_daily_qty: string | number | null;
+  forecast_7d_qty: string | number | null;
+  buffer_3d_qty: string | number | null;
+  target_stock: string | number | null;
+  raw_need_qty: string | number | null;
   recommended_po_qty: string | number | null;
+  recommended_po_is_weekly_baseline: boolean | null;
   po_reason: string | null;
+  status: string | null;
+  order_pack: string | number | null;
+  order_pack_label: string | null;
   sort_order: number;
 };
 type ShiftRow = {
@@ -36,13 +47,15 @@ type ShiftRow = {
 };
 
 const DEFAULT_POS_NOTE =
-  "Menunggu data POS 14 hari. Rekomendasi PO sementara pakai selisih ke threshold.";
+  "POS 13–26 Des 2026. Forecast Nataru 27 Des–2 Jan (+28% libur). Status ikut sisa vs kebutuhan 7 hari.";
 
 function mapItem(row: ItemRow): StockItem {
   const qty = toNumber(row.qty);
   const threshold = toNumber(row.threshold) ?? 0;
   const incomingQty = toNumber(row.incoming_qty) ?? 0;
-  const fallback = defaultPoAdvice(qty, threshold);
+  const forecast7dQty = toNumber(row.forecast_7d_qty);
+  const status = computeForecastStatus(qty, threshold, forecast7dQty, row.status);
+  const fallback = defaultPoAdvice(qty, threshold, forecast7dQty);
   const recommendedPoQty =
     row.recommended_po_qty === null || row.recommended_po_qty === undefined
       ? fallback.recommendedPoQty
@@ -54,9 +67,19 @@ function mapItem(row: ItemRow): StockItem {
     qty,
     incomingQty,
     threshold,
+    consumption14dQty: toNumber(row.consumption_14d_qty),
+    avgDailyQty: toNumber(row.avg_daily_qty),
+    forecast7dQty,
+    buffer3dQty: toNumber(row.buffer_3d_qty),
+    targetStock: toNumber(row.target_stock),
+    rawNeedQty: toNumber(row.raw_need_qty),
+    coverDays: coverDays(qty, forecast7dQty),
     recommendedPoQty,
+    recommendedPoIsWeeklyBaseline: Boolean(row.recommended_po_is_weekly_baseline),
     poReason,
-    status: computeStatus(qty, threshold),
+    status,
+    orderPack: toNumber(row.order_pack),
+    orderPackLabel: row.order_pack_label,
   };
 }
 
@@ -83,7 +106,10 @@ export async function readStock(): Promise<{
     "select updated_at, pos_window_note from stock_meta where id = 1",
   );
   const rows = await sql<ItemRow>(
-    `select name, category, unit, qty, incoming_qty, threshold, recommended_po_qty, po_reason, sort_order
+    `select name, category, unit, qty, incoming_qty, threshold,
+            consumption_14d_qty, avg_daily_qty, forecast_7d_qty, buffer_3d_qty,
+            target_stock, raw_need_qty, recommended_po_qty, recommended_po_is_weekly_baseline,
+            po_reason, status, order_pack, order_pack_label, sort_order
      from stock_items order by sort_order asc, name asc`,
   );
   const shifts = await sql<ShiftRow>(
@@ -111,8 +137,11 @@ export async function applySync(input: {
       for (const [index, item] of input.items.entries()) {
         await query(
           `insert into stock_items
-            (name, category, unit, qty, incoming_qty, threshold, recommended_po_qty, po_reason, sort_order)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            (name, category, unit, qty, incoming_qty, threshold,
+             consumption_14d_qty, avg_daily_qty, forecast_7d_qty, buffer_3d_qty,
+             target_stock, raw_need_qty, recommended_po_qty, recommended_po_is_weekly_baseline,
+             po_reason, status, order_pack, order_pack_label, sort_order)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
           [
             item.name,
             item.category ?? "",
@@ -120,8 +149,18 @@ export async function applySync(input: {
             item.qty,
             item.incomingQty,
             item.threshold,
+            item.consumption14dQty ?? null,
+            item.avgDailyQty ?? null,
+            item.forecast7dQty ?? null,
+            item.buffer3dQty ?? null,
+            item.targetStock ?? null,
+            item.rawNeedQty ?? null,
             item.recommendedPoQty,
+            item.recommendedPoIsWeeklyBaseline ?? false,
             item.poReason,
+            item.status ?? null,
+            item.orderPack ?? null,
+            item.orderPackLabel ?? null,
             index + 1,
           ],
         );

@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   WEEKDAYS,
+  formatCoverDays,
   formatPoQty,
   formatQty,
   formatShiftRange,
@@ -43,8 +44,16 @@ const STATUS_STYLE: Record<StockStatus, { badge: string; bar: string }> = {
 };
 
 function progressWidth(item: StockItem): number {
-  if (item.qty === null || item.threshold <= 0) return 0;
+  if (item.qty === null) return 0;
+  if (item.forecast7dQty && item.forecast7dQty > 0) {
+    return Math.min(100, Math.max(0, (item.qty / item.forecast7dQty) * 100));
+  }
+  if (item.threshold <= 0) return 0;
   return Math.min(100, Math.max(0, (item.qty / item.threshold) * 100));
+}
+
+function poLabel(item: StockItem): string {
+  return item.recommendedPoIsWeeklyBaseline ? "Baseline 7 hari" : "Rekomendasi Qty PO";
 }
 
 export function Dashboard() {
@@ -107,7 +116,7 @@ export function Dashboard() {
   return (
     <div className="min-h-screen bg-[#F7FAF7] text-[#243028]">
       <header className="sticky top-0 z-20 border-b border-[#DCE6DE] bg-[#F7FAF7]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-start justify-between gap-3 px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-start justify-between gap-3 px-4 py-4 sm:px-6">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#4E7A5B]">
               Loft25 Matcha Studio
@@ -134,7 +143,7 @@ export function Dashboard() {
             {refreshing ? "Memuat" : "Refresh"}
           </button>
         </div>
-        <div className="mx-auto grid max-w-5xl grid-cols-2 gap-2 px-4 pb-3 sm:px-6">
+        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-2 px-4 pb-3 sm:px-6">
           <TabButton active={tab === "stok"} onClick={() => setTab("stok")}>
             Stok Berjalan
           </TabButton>
@@ -144,7 +153,7 @@ export function Dashboard() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-4 sm:px-6 sm:py-6">
+      <main className="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
         {error ? (
           <p className="mb-4 rounded-2xl border border-[#F3C7C7] bg-[#FDEEEE] px-4 py-3 text-sm text-[#B42318]">
             {error}
@@ -190,41 +199,59 @@ export function Dashboard() {
               </div>
             </section>
 
-            <section className="mt-4 hidden overflow-x-auto rounded-2xl border border-[#DCE6DE] bg-white md:block">
-              <table className="w-full min-w-[860px] text-left text-sm">
+            <section className="mt-4 hidden overflow-hidden rounded-2xl border border-[#DCE6DE] bg-white md:block">
+              <table className="w-full table-fixed text-left text-sm">
                 <thead className="bg-[#EBF3ED] text-xs uppercase tracking-wide text-[#4E7A5B]">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Nama Item</th>
-                    <th className="px-4 py-3 font-semibold">Sisa Berjalan</th>
-                    <th className="px-4 py-3 font-semibold">Barang Masuk</th>
-                    <th className="px-4 py-3 font-semibold">Threshold PO</th>
-                    <th className="px-4 py-3 font-semibold">Level</th>
-                    <th className="px-4 py-3 font-semibold">Rekomendasi Qty PO</th>
-                    <th className="px-4 py-3 font-semibold">Alasan</th>
+                    <th className="w-[22%] px-4 py-3 font-semibold">Nama Item</th>
+                    <th className="px-3 py-3 font-semibold">Sisa Berjalan</th>
+                    <th className="px-3 py-3 font-semibold">Forecast 7h</th>
+                    <th className="px-3 py-3 font-semibold">Cover</th>
+                    <th className="px-3 py-3 font-semibold">Masuk</th>
+                    <th className="px-3 py-3 font-semibold">Threshold</th>
+                    <th className="px-3 py-3 font-semibold">PO</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visible.map((item) => (
-                    <tr key={item.name} className="border-t border-[#EEF3EF] align-top">
-                      <td className="px-4 py-3">
-                        <p className="font-medium">{item.name}</p>
-                        <div className="mt-1">
-                          <StatusBadge status={item.status} />
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        {item.qty === null ? "Belum SO" : formatQty(item.qty, item.unit)}
-                      </td>
-                      <td className="px-4 py-3">{formatQty(item.incomingQty, item.unit)}</td>
-                      <td className="px-4 py-3">{formatQty(item.threshold, item.unit)}</td>
-                      <td className="px-4 py-3">
-                        <Progress item={item} />
-                      </td>
-                      <td className="px-4 py-3 font-medium">
-                        {formatPoQty(item.recommendedPoQty, item.unit, item.status)}
-                      </td>
-                      <td className="px-4 py-3 text-[#5D6B62]">{item.poReason}</td>
-                    </tr>
+                    <Fragment key={item.name}>
+                      <tr className="border-t border-[#EEF3EF] align-top">
+                        <td className="px-4 pt-3">
+                          <p className="font-medium">{item.name}</p>
+                          <div className="mt-1">
+                            <StatusBadge status={item.status} />
+                          </div>
+                          <div className="mt-2">
+                            <Progress item={item} />
+                          </div>
+                        </td>
+                        <td className="px-3 pt-3">
+                          {item.qty === null ? "Belum SO" : formatQty(item.qty, item.unit)}
+                        </td>
+                        <td className="px-3 pt-3">
+                          {item.forecast7dQty === null
+                            ? "—"
+                            : formatQty(item.forecast7dQty, item.unit)}
+                        </td>
+                        <td className="px-3 pt-3">{formatCoverDays(item.coverDays)}</td>
+                        <td className="px-3 pt-3">{formatQty(item.incomingQty, item.unit)}</td>
+                        <td className="px-3 pt-3">{formatQty(item.threshold, item.unit)}</td>
+                        <td className="px-3 pt-3">
+                          <p className="font-medium">
+                            {formatPoQty(item.recommendedPoQty, item.unit, item.status)}
+                          </p>
+                          {item.recommendedPoIsWeeklyBaseline ? (
+                            <p className="mt-1 text-[11px] text-[#5D6B62]">Baseline 7 hari</p>
+                          ) : null}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="px-4 pb-3 pt-2 text-xs leading-5 text-[#5D6B62]" colSpan={7}>
+                          <span className="font-medium text-[#4E7A5B]">Alasan: </span>
+                          {item.poReason}
+                        </td>
+                      </tr>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -237,11 +264,18 @@ export function Dashboard() {
                     <h2 className="text-base font-semibold">{item.name}</h2>
                     <StatusBadge status={item.status} />
                   </div>
-                  <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
                     <Metric
                       label="Sisa Berjalan"
                       value={item.qty === null ? "Belum SO" : formatQty(item.qty, item.unit)}
                     />
+                    <Metric
+                      label="Forecast 7h"
+                      value={
+                        item.forecast7dQty === null ? "—" : formatQty(item.forecast7dQty, item.unit)
+                      }
+                    />
+                    <Metric label="Cover" value={formatCoverDays(item.coverDays)} />
                     <Metric label="Barang Masuk" value={formatQty(item.incomingQty, item.unit)} />
                     <Metric label="Threshold PO" value={formatQty(item.threshold, item.unit)} />
                   </div>
@@ -250,7 +284,7 @@ export function Dashboard() {
                   </div>
                   <div className="mt-3 rounded-xl bg-[#F7FAF7] px-3 py-2">
                     <p className="text-[11px] uppercase tracking-wide text-[#5D6B62]">
-                      Rekomendasi Qty PO
+                      {poLabel(item)}
                     </p>
                     <p className="mt-1 text-sm font-semibold">
                       {formatPoQty(item.recommendedPoQty, item.unit, item.status)}

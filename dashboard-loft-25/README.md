@@ -1,6 +1,6 @@
 # dashboard loft 25
 
-Papan stok read-only untuk kru Loft25 Matcha Studio. Ada dua tab: `Stok Berjalan` dan `Schedule Shift`. Jadwal mingguan Tia, Saski, dan Tara sudah terisi.
+Papan stok read-only untuk kru Loft25 Matcha Studio. Ada dua tab: `Stok Berjalan` dan `Schedule Shift`. Stok Day-0, forecast Nataru 7 hari, rekomendasi PO, dan jadwal mingguan Tia, Saski, dan Tara sudah terisi.
 
 ## Jalanin lokal
 
@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Buka `http://127.0.0.1:3000`. Data awal 17 item `SO_LOFT25` tersimpan di database lokal.
+Buka `http://127.0.0.1:3000`. Data awal 17 item, forecast 7 hari, dan jadwal shift tersimpan di database lokal.
 
 ## API
 

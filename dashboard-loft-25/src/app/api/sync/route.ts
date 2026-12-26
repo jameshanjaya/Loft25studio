@@ -1,7 +1,14 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { applySync } from "@/lib/store";
-import { defaultPoAdvice, toNumber, type ShiftEntry, type StockItemInput } from "@/lib/stock";
+import {
+  STATUSES,
+  defaultPoAdvice,
+  toNumber,
+  type ShiftEntry,
+  type StockItemInput,
+  type StockStatus,
+} from "@/lib/stock";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +28,14 @@ function readBearer(header: string | null): string | null {
   if (!header) return null;
   const match = header.match(/^Bearer\s+(.+)$/i);
   return match?.[1]?.trim() || null;
+}
+
+function optionalNumber(value: unknown): number | null | undefined {
+  if (value === undefined) return null;
+  if (value === null || value === "") return null;
+  const parsed = toNumber(value);
+  if (parsed === null || parsed < 0) return undefined;
+  return parsed;
 }
 
 function optionalText(value: unknown, max: number): string | null | undefined {
@@ -53,7 +68,8 @@ function parseItems(raw: unknown): StockItemInput[] | string {
       row.incomingQty === null || row.incomingQty === undefined || row.incomingQty === ""
         ? 0
         : toNumber(row.incomingQty);
-    const fallback = defaultPoAdvice(qty, threshold ?? 0);
+    const forecast7dQty = optionalNumber(row.forecast7dQty);
+    const fallback = defaultPoAdvice(qty, threshold ?? 0, forecast7dQty ?? null);
     const recommendedPoQty =
       row.recommendedPoQty === undefined
         ? fallback.recommendedPoQty
@@ -64,6 +80,14 @@ function parseItems(raw: unknown): StockItemInput[] | string {
       typeof row.poReason === "string" && row.poReason.trim()
         ? row.poReason.trim()
         : fallback.poReason;
+    const status =
+      typeof row.status === "string" && (STATUSES as readonly string[]).includes(row.status)
+        ? (row.status as StockStatus)
+        : null;
+    const orderPackLabel =
+      typeof row.orderPackLabel === "string" && row.orderPackLabel.trim()
+        ? row.orderPackLabel.trim()
+        : null;
 
     if (!name || name.length > MAX_TEXT) return "nama item tidak valid";
     if (category.length > MAX_TEXT) return "kategori item tidak valid";
@@ -71,10 +95,30 @@ function parseItems(raw: unknown): StockItemInput[] | string {
     if (threshold === null || threshold <= 0) return "threshold item tidak valid";
     if (qty !== null && (qty < 0 || Number.isNaN(qty))) return "qty item tidak valid";
     if (incomingQty === null || incomingQty < 0) return "incomingQty item tidak valid";
+    if (forecast7dQty === undefined) return "forecast7dQty item tidak valid";
     if (recommendedPoQty !== null && recommendedPoQty < 0) return "recommendedPoQty tidak valid";
     if (poReason.length > MAX_NOTE) return "poReason terlalu panjang";
+    if (orderPackLabel && orderPackLabel.length > MAX_TEXT) return "orderPackLabel terlalu panjang";
+    if (row.status !== undefined && row.status !== null && status === null) return "status item tidak valid";
     if (seen.has(name.toLowerCase())) return "nama item dobel";
     seen.add(name.toLowerCase());
+
+    const consumption14dQty = optionalNumber(row.consumption14dQty);
+    const avgDailyQty = optionalNumber(row.avgDailyQty);
+    const buffer3dQty = optionalNumber(row.buffer3dQty);
+    const targetStock = optionalNumber(row.targetStock);
+    const rawNeedQty = optionalNumber(row.rawNeedQty);
+    const orderPack = optionalNumber(row.orderPack);
+    if (
+      consumption14dQty === undefined ||
+      avgDailyQty === undefined ||
+      buffer3dQty === undefined ||
+      targetStock === undefined ||
+      rawNeedQty === undefined ||
+      orderPack === undefined
+    ) {
+      return "angka forecast item tidak valid";
+    }
 
     items.push({
       name,
@@ -83,8 +127,18 @@ function parseItems(raw: unknown): StockItemInput[] | string {
       qty,
       incomingQty,
       threshold,
+      consumption14dQty,
+      avgDailyQty,
+      forecast7dQty,
+      buffer3dQty,
+      targetStock,
+      rawNeedQty,
       recommendedPoQty,
+      recommendedPoIsWeeklyBaseline: row.recommendedPoIsWeeklyBaseline === true,
       poReason,
+      status,
+      orderPack,
+      orderPackLabel,
     });
   }
 
