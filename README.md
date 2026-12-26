@@ -9,14 +9,18 @@ npm install
 env -u DATABASE_URL npm run dev
 ```
 
-Buka `http://127.0.0.1:43125`. Di browser biasa, isi **Nama Pelapor**. Di Telegram, nama dan user ID diambil dari `Telegram.WebApp.initDataUnsafe.user`.
+Buka `http://127.0.0.1:43125`. Di browser biasa, isi **Nama Pelapor**. Di Telegram, nama dan user ID diambil dari data login Telegram yang sudah diverifikasi server.
+
+Saat dipublikasikan, kirim SO dan riwayat hanya bisa dari Telegram. Bot Sisca Opname membaca riwayat dengan kunci `LOFT25_SO_SYNC_TOKEN`.
 
 ## API
 
-- `GET /api/health` → `{ "ok": true }`
+- `GET /api/health` → `{ "ok": true, "telegram_required": true|false }`
 - `POST /api/so` menyimpan satu SO dan mengembalikan `{ "ok": true, "submission": { ... } }`
+- Header `X-Telegram-Init-Data` wajib saat aplikasi dipublikasikan
 - Matcha Mori dan Matcha Hikari disimpan sebagai `packs`, `loose_grams`, `pack_size_grams: 500`, dan `total_grams` (`packs * 500 + loose_grams`). Field lama `matcha_mori_gram` / `matcha_hikari_gram` tetap berisi total gram.
 - `GET /api/so?limit=50` riwayat terbaru dulu
 - `GET /api/so?after_id=12` entri dengan `id` lebih besar dari 12, urut lama ke baru, untuk sinkron bot Sisca Opname
+- Bot mengirim `Authorization: Bearer <LOFT25_SO_SYNC_TOKEN>`
 
-Tidak ada API key. Database lokal memakai PGlite di `.pglite/`. Saat dipublikasikan, aplikasi memakai Postgres dari `DATABASE_URL`.
+Database lokal memakai PGlite di `.pglite/`. Saat dipublikasikan, aplikasi memakai Postgres dari `DATABASE_URL`, memverifikasi login Telegram dengan `TELEGRAM_BOT_TOKEN`, dan membuka sinkron bot dengan `LOFT25_SO_SYNC_TOKEN`.

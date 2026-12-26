@@ -56,6 +56,7 @@ declare global {
         ready: () => void;
         expand: () => void;
         close: () => void;
+        initData?: string;
         initDataUnsafe?: { user?: TelegramUser };
       };
     };
@@ -89,6 +90,9 @@ export function SoApp() {
   const [tab, setTab] = useState<TabId>("form");
   const [insideTelegram, setInsideTelegram] = useState(false);
   const [telegramId, setTelegramId] = useState<string | null>(null);
+  const [telegramInitData, setTelegramInitData] = useState("");
+  const [telegramRequired, setTelegramRequired] = useState(false);
+  const [telegramChecked, setTelegramChecked] = useState(false);
   const [reporterName, setReporterName] = useState("");
   const [clock, setClock] = useState({ date: "—", time: "—" });
   const [session, setSession] = useState<SessionId>("midday");
@@ -106,25 +110,42 @@ export function SoApp() {
   const [historyLoading, setHistoryLoading] = useState(false);
 
   useEffect(() => {
+    void fetch("/api/health")
+      .then((response) => response.json() as Promise<{ telegram_required?: boolean }>)
+      .then((data) => {
+        setTelegramRequired(Boolean(data.telegram_required));
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     const boot = () => {
       const tg = window.Telegram?.WebApp;
       if (!tg) return false;
       tg.ready();
       tg.expand();
+      const initData = tg.initData?.trim() ?? "";
+      if (initData) setTelegramInitData(initData);
       const user = telegramUser();
       if (user?.id) {
         setInsideTelegram(true);
         setTelegramId(String(user.id));
         const name = reporterFromTelegram(user);
         if (name) setReporterName(name);
+      } else if (initData) {
+        setInsideTelegram(true);
       }
+      setTelegramChecked(true);
       return true;
     };
     if (boot()) return;
     const timer = window.setInterval(() => {
       if (boot()) window.clearInterval(timer);
     }, 80);
-    const stop = window.setTimeout(() => window.clearInterval(timer), 2500);
+    const stop = window.setTimeout(() => {
+      window.clearInterval(timer);
+      setTelegramChecked(true);
+    }, 2500);
     return () => {
       window.clearInterval(timer);
       window.clearTimeout(stop);
@@ -161,11 +182,19 @@ export function SoApp() {
     [cups],
   );
 
+  function apiHeaders(jsonBody = false): HeadersInit {
+    const headers: Record<string, string> = {};
+    if (jsonBody) headers["Content-Type"] = "application/json";
+    const initData = telegramInitData || window.Telegram?.WebApp?.initData?.trim() || "";
+    if (initData) headers["X-Telegram-Init-Data"] = initData;
+    return headers;
+  }
+
   async function loadHistory() {
     setHistoryLoading(true);
     setHistoryError("");
     try {
-      const response = await fetch("/api/so?limit=50");
+      const response = await fetch("/api/so?limit=50", { headers: apiHeaders() });
       const data = (await response.json()) as { ok: boolean; submissions?: SoSubmission[]; error?: string };
       if (!response.ok || !data.ok) {
         throw new Error(data.error || "Gagal memuat riwayat.");
@@ -229,7 +258,7 @@ export function SoApp() {
       }));
       const response = await fetch("/api/so", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: apiHeaders(true),
         body: JSON.stringify({
           outlet: OUTLET_CODE,
           session,
@@ -283,6 +312,24 @@ export function SoApp() {
   }
 
   const sessionLabel = SESSIONS.find((item) => item.id === session)?.label ?? session;
+  const blockedOutsideTelegram = telegramRequired && telegramChecked && !telegramInitData;
+
+  if (blockedOutsideTelegram) {
+    return (
+      <div className="app-shell">
+        <header className="hero">
+          <div className="hero-top">
+            <div>
+              <p className="eyebrow">Loft 25 ops</p>
+              <h1>SO Harian</h1>
+            </div>
+            <span className="outlet-badge">{OUTLET_LABEL}</span>
+          </div>
+        </header>
+        <section className="card empty">Buka aplikasi ini dari Telegram untuk isi SO dan lihat riwayat.</section>
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">

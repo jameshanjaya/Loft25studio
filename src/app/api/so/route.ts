@@ -1,3 +1,4 @@
+import { authorizeHistory, authorizeSubmit } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { json, optionsResponse } from "@/lib/http";
 import { clientKey, rateLimit } from "@/lib/rate-limit";
@@ -125,6 +126,9 @@ export async function GET(request: Request) {
     const limited = rateLimit(`so:get:${clientKey(request)}`, GET_LIMIT_PER_MINUTE);
     if (!limited.ok) return tooManyRequests(limited.retryAfterSec);
 
+    const auth = authorizeHistory(request);
+    if (!auth.ok) return auth.response;
+
     const url = new URL(request.url);
     const limit = parseLimit(url.searchParams.get("limit"));
     const afterId = parseAfterId(url.searchParams.get("after_id"));
@@ -161,6 +165,9 @@ export async function POST(request: Request) {
     const raw = await readJsonBody(request);
     if (!raw.ok) return raw.response;
 
+    const auth = authorizeSubmit(request);
+    if (!auth.ok) return auth.response;
+
     const parsed = validateSubmission(raw.body);
     if (!parsed.ok) {
       return json({ ok: false, error: parsed.error }, 400);
@@ -169,7 +176,11 @@ export async function POST(request: Request) {
     const now = new Date();
     const createdAtIso = now.toISOString();
     const createdAtWib = formatWib(now);
-    const data = parsed.data;
+    const data = {
+      ...parsed.data,
+      reporter_name: auth.identity?.name ?? parsed.data.reporter_name,
+      telegram_user_id: auth.identity?.id ?? parsed.data.telegram_user_id,
+    };
 
     const rows = await sql<Row>(
       `insert into so_submissions (

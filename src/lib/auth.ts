@@ -1,0 +1,52 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { json } from "@/lib/http";
+import { readInitData, telegramAuthRequired, verifyTelegramInitData, type TelegramIdentity } from "@/lib/telegram";
+
+function syncToken(): string {
+  return process.env.LOFT25_SO_SYNC_TOKEN?.trim() ?? "";
+}
+
+function digest(value: string): Buffer {
+  return createHash("sha256").update(value).digest();
+}
+
+function tokensMatch(provided: string, expected: string): boolean {
+  if (!provided || !expected) return false;
+  return timingSafeEqual(digest(provided), digest(expected));
+}
+
+export function readSyncToken(request: Request): string {
+  const header = request.headers.get("authorization") ?? "";
+  if (header.toLowerCase().startsWith("bearer ")) return header.slice(7).trim();
+  return request.headers.get("x-so-sync-token")?.trim() ?? "";
+}
+
+export function hasValidSyncToken(request: Request): boolean {
+  return tokensMatch(readSyncToken(request), syncToken());
+}
+
+export function authorizeHistory(
+  request: Request,
+): { ok: true } | { ok: false; response: Response } {
+  if (!telegramAuthRequired()) return { ok: true };
+  if (hasValidSyncToken(request)) return { ok: true };
+  if (!process.env.TELEGRAM_BOT_TOKEN?.trim()) {
+    return { ok: false, response: json({ ok: false, error: "Aplikasi belum siap. Token Telegram belum diatur." }, 503) };
+  }
+  if (verifyTelegramInitData(readInitData(request))) return { ok: true };
+  return { ok: false, response: json({ ok: false, error: "Buka aplikasi ini dari Telegram." }, 401) };
+}
+
+export function authorizeSubmit(
+  request: Request,
+): { ok: true; identity: TelegramIdentity | null } | { ok: false; response: Response } {
+  if (!telegramAuthRequired()) return { ok: true, identity: null };
+  if (!process.env.TELEGRAM_BOT_TOKEN?.trim()) {
+    return { ok: false, response: json({ ok: false, error: "Aplikasi belum siap. Token Telegram belum diatur." }, 503) };
+  }
+  const identity = verifyTelegramInitData(readInitData(request));
+  if (!identity) {
+    return { ok: false, response: json({ ok: false, error: "Buka aplikasi ini dari Telegram." }, 401) };
+  }
+  return { ok: true, identity };
+}
