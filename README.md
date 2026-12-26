@@ -1,6 +1,8 @@
 # Loft25 · SO Harian
 
-Telegram Mini App untuk stock opname harian outlet Loft25. Crew membuka aplikasi dari grup **Loft 25 ops**, mengisi 4 item wajib, lalu mengirim hitungan ke database.
+Telegram Mini App untuk stock opname outlet Loft25. Crew membuka aplikasi dari grup **Loft 25 ops**, memilih **SO Harian (4 item)** atau **SO Mingguan Selasa (17 item)**, lalu mengirim hitungan ke database.
+
+Deep link: `?mode=mingguan` atau Telegram `startapp=mingguan` membuka mode mingguan. Tanpa parameter itu, aplikasi terbuka di mode harian.
 
 ## Jalankan lokal
 
@@ -17,6 +19,8 @@ Saat dipublikasikan, kirim SO dan riwayat hanya bisa dari Telegram. Bot Sisca Op
 
 - `GET /api/health` → `{ "ok": true, "telegram_required": true|false }`
 - `POST /api/so` menyimpan satu SO dan mengembalikan `{ "ok": true, "submission": { ... } }`
+- Mode harian mengirim `session_label: "SO Harian"`. Mode mingguan mengirim `session_label: "SO Mingguan (Selasa)"` dan bahan mingguan di `extra_items` dengan nama serta satuan persis.
+- Field `session` tetap `closing` agar baris lama dan constraint database tetap kompatibel.
 - Header `X-Telegram-Init-Data` wajib saat aplikasi dipublikasikan
 - Matcha Mori dan Matcha Hikari disimpan sebagai `packs`, `loose_grams`, `pack_size_grams: 500`, dan `total_grams` (`packs * 500 + loose_grams`). Field lama `matcha_mori_gram` / `matcha_hikari_gram` tetap berisi total gram.
 - `GET /api/so?limit=50` riwayat terbaru dulu

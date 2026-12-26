@@ -10,8 +10,40 @@ export const SESSIONS = [
 
 export type SessionId = (typeof SESSIONS)[number]["id"];
 
-export const EXTRA_UNITS = ["gram", "pcs", "ml", "pack", "kaleng"] as const;
+export const EXTRA_UNITS = ["gram", "gr", "pcs", "ml", "pack", "kaleng"] as const;
 export type ExtraUnit = (typeof EXTRA_UNITS)[number];
+
+export const SO_MODES = [
+  { id: "harian", toggle: "SO Harian (4)", title: "SO Harian", session_label: "SO Harian", submit: "Kirim SO Harian" },
+  {
+    id: "mingguan",
+    toggle: "SO Mingguan (17)",
+    title: "SO Mingguan",
+    session_label: "SO Mingguan (Selasa)",
+    submit: "Kirim SO Mingguan (17 Item)",
+  },
+] as const;
+
+export type SoModeId = (typeof SO_MODES)[number]["id"];
+
+export const WEEKLY_ITEMS = [
+  { name: "Susu UHT Greenfields", unit: "ml" },
+  { name: "Oatside", unit: "ml" },
+  { name: "Pistachio Paste", unit: "gr" },
+  { name: "Pistachio Delifru", unit: "gr" },
+  { name: "Ube Powder", unit: "gr" },
+  { name: "Ube Puree", unit: "gr" },
+  { name: "Crimeria", unit: "ml" },
+  { name: "Milac Whipping Cream", unit: "ml" },
+  { name: "Lady Finger", unit: "pcs" },
+  { name: "Cocoa Powder", unit: "gr" },
+  { name: "Corn Flakes", unit: "gr" },
+  { name: "Corn Powder", unit: "gr" },
+  { name: "Corn Syrup", unit: "ml" },
+] as const;
+
+export const SO_HARIAN_LABEL = "SO Harian";
+export const SO_MINGGUAN_LABEL = "SO Mingguan (Selasa)";
 
 export const MATCHA_ITEMS = [
   { key: "matcha_mori", label: "Matcha Mori" },
@@ -57,6 +89,20 @@ export type SoSubmission = {
 
 export function sessionLabel(session: string): string {
   return SESSIONS.find((item) => item.id === session)?.label ?? session;
+}
+
+export function isSoModeId(value: unknown): value is SoModeId {
+  return value === "harian" || value === "mingguan";
+}
+
+export function modeFromSessionLabel(label: string | null | undefined): SoModeId | null {
+  if (label === SO_MINGGUAN_LABEL) return "mingguan";
+  if (label === SO_HARIAN_LABEL) return "harian";
+  return null;
+}
+
+export function isIntegerUnit(unit: string): boolean {
+  return unit === "pcs" || unit === "pack" || unit === "kaleng";
 }
 
 export const DEFAULT_SESSION: SessionId = "closing";

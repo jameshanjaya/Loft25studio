@@ -1,11 +1,15 @@
 import {
   DEFAULT_SESSION,
   EXTRA_UNITS,
+  SO_HARIAN_LABEL,
+  SO_MINGGUAN_LABEL,
   isExtraUnit,
+  isIntegerUnit,
   isSessionId,
   makeMatchaCount,
   parseDecimal,
   parseInteger,
+  sessionLabel,
   type ExtraItem,
   type MatchaCount,
   type SessionId,
@@ -13,10 +17,12 @@ import {
 
 const MAX_NAME = 80;
 const MAX_NOTES = 280;
-const MAX_EXTRA = 20;
+const MAX_EXTRA = 30;
+const MAX_SESSION_LABEL = 80;
 
 export type ValidatedSo = {
   session: SessionId;
+  session_label: string;
   reporter_name: string;
   telegram_user_id: string | null;
   matcha_mori: MatchaCount;
@@ -109,6 +115,11 @@ export function validateSubmission(body: unknown): { ok: true; data: ValidatedSo
     return { ok: false, error: "Sesi SO tidak valid." };
   }
 
+  const session_label = resolveSessionLabel(session, input.session_label);
+  if (!session_label) {
+    return { ok: false, error: "Label SO tidak valid." };
+  }
+
   const reporter = asTrimmedString(input.reporter_name, MAX_NAME);
   if (!reporter) {
     return { ok: false, error: "Nama pelapor wajib diisi." };
@@ -148,7 +159,7 @@ export function validateSubmission(body: unknown): { ok: true; data: ValidatedSo
     const item = row as Record<string, unknown>;
     const name = asTrimmedString(item.name, MAX_NAME);
     const unit = item.unit;
-    const qty = asRequiredNumber(item.qty, unit === "pcs" || unit === "pack" || unit === "kaleng" ? "integer" : "decimal");
+    const qty = asRequiredNumber(item.qty, typeof unit === "string" && isIntegerUnit(unit) ? "integer" : "decimal");
     if (!name || !isExtraUnit(unit) || qty == null) {
       return { ok: false, error: `Item tambahan harus punya nama, jumlah ≥ 0, dan satuan ${EXTRA_UNITS.join(" / ")}.` };
     }
@@ -159,6 +170,7 @@ export function validateSubmission(body: unknown): { ok: true; data: ValidatedSo
     ok: true,
     data: {
       session,
+      session_label,
       reporter_name: reporter,
       telegram_user_id: telegramId,
       matcha_mori: mori,
@@ -169,6 +181,17 @@ export function validateSubmission(body: unknown): { ok: true; data: ValidatedSo
       notes,
     },
   };
+}
+
+function resolveSessionLabel(session: SessionId, raw: unknown): string | null {
+  if (raw == null || raw === "") {
+    return session === "closing" ? SO_HARIAN_LABEL : sessionLabel(session);
+  }
+  if (typeof raw !== "string") return null;
+  const label = raw.trim();
+  if (!label || label.length > MAX_SESSION_LABEL) return null;
+  if (label === SO_HARIAN_LABEL || label === SO_MINGGUAN_LABEL) return label;
+  return label;
 }
 
 export function parseLimit(raw: string | null): number | null {

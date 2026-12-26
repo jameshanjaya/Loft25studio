@@ -57,6 +57,7 @@ type Row = {
   id: string | number;
   outlet: string;
   session: SessionId;
+  session_label: string | null;
   reporter_name: string;
   telegram_user_id: string | null;
   matcha_mori_gram: string | number;
@@ -92,7 +93,7 @@ function mapRow(row: Row): SoSubmission {
     id: Number(row.id),
     outlet: row.outlet,
     session: row.session,
-    session_label: sessionLabel(row.session),
+    session_label: row.session_label?.trim() || sessionLabel(row.session),
     reporter_name: row.reporter_name,
     telegram_user_id: row.telegram_user_id,
     matcha_mori: mori,
@@ -109,7 +110,7 @@ function mapRow(row: Row): SoSubmission {
 }
 
 const SELECT_COLUMNS = `
-  id, outlet, session, reporter_name, telegram_user_id,
+  id, outlet, session, session_label, reporter_name, telegram_user_id,
   matcha_mori_gram, matcha_hikari_gram,
   matcha_mori_packs, matcha_mori_loose_grams,
   matcha_hikari_packs, matcha_hikari_loose_grams,
@@ -184,24 +185,25 @@ export async function POST(request: Request) {
 
     const rows = await sql<Row>(
       `insert into so_submissions (
-        outlet, session, reporter_name, telegram_user_id,
+        outlet, session, session_label, reporter_name, telegram_user_id,
         matcha_mori_gram, matcha_hikari_gram,
         matcha_mori_packs, matcha_mori_loose_grams,
         matcha_hikari_packs, matcha_hikari_loose_grams,
         cup_12oz_pcs, cup_22oz_pcs,
         extra_items, notes, created_at, created_at_iso, created_at_wib
       ) values (
-        $1, $2, $3, $4,
-        $5, $6,
-        $7, $8,
-        $9, $10,
-        $11, $12,
-        $13::jsonb, $14, $15::timestamptz, $16, $17
+        $1, $2, $3, $4, $5,
+        $6, $7,
+        $8, $9,
+        $10, $11,
+        $12, $13,
+        $14::jsonb, $15, $16::timestamptz, $17, $18
       )
       returning ${SELECT_COLUMNS}`,
       [
         OUTLET_CODE,
         data.session,
+        data.session_label,
         data.reporter_name,
         data.telegram_user_id,
         data.matcha_mori.total_grams,
