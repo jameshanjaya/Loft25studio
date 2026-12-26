@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light only;
+  --bg: #f7faf7;
+  --card: #ffffff;
+  --ink: #243028;
+  --muted: #5d6b62;
+  --line: #dce6de;
+  --matcha: #7fa98b;
+  --matcha-soft: #ebf3ed;
+  --matcha-deep: #4e7a5b;
+  --kritis: #d96b6b;
+  --kritis-soft: #fdeeee;
+  --po: #c9842a;
+  --po-soft: #fff4e4;
+  --aman: #4e7a5b;
+  --aman-soft: #ebf3ed;
+  --belum: #7b847e;
+  --belum-soft: #eef1ef;
+}
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--ink);
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button,
+input {
+  font: inherit;
+}
