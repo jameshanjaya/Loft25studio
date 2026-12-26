@@ -1,21 +1,5 @@
-# dashboard loft 25
+# Loft25studio
 
-Papan stok read-only untuk kru Loft25 Matcha Studio. Ada dua tab: `Stok Berjalan` dan `Schedule Shift`. Jadwal mingguan Tia, Saski, dan Tara sudah terisi.
+Aplikasi Loft25 ada di folder masing-masing.
 
-## Jalanin lokal
-
-```bash
-npm install
-npm run dev
-```
-
-Buka `http://127.0.0.1:3000`. Data awal 17 item `SO_LOFT25` tersimpan di database lokal.
-
-## API
-
-- `GET /api/stock` — snapshot publik: `{ updatedAtWib, posWindowNote, items, shifts }`
-- `POST /api/sync` — update `updatedAtWib`, `posWindowNote`, `items`, dan/atau `shifts`. Header: `Authorization: Bearer <SYNC_TOKEN>`
-
-Kalau `SYNC_TOKEN` belum di-set, `POST /api/sync` balas 503. Halaman `/` dan `GET /api/stock` tetap jalan.
-
-Tidak ada harga, form PO, atau input stok di dashboard ini.
+- `dashboard-loft-25/` — papan stok dan jadwal shift untuk kru.
