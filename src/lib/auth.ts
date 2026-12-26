@@ -29,13 +29,14 @@ export function hasValidSyncToken(request: Request): boolean {
 
 export function authorizeHistory(
   request: Request,
-): { ok: true } | { ok: false; response: Response } {
-  if (!telegramAuthRequired()) return { ok: true };
-  if (hasValidSyncToken(request)) return { ok: true };
+): { ok: true; actor: string } | { ok: false; response: Response } {
+  if (!telegramAuthRequired()) return { ok: true, actor: "local" };
+  if (hasValidSyncToken(request)) return { ok: true, actor: "sync" };
   if (!process.env.TELEGRAM_BOT_TOKEN?.trim()) {
     return { ok: false, response: json({ ok: false, error: "Aplikasi belum siap. Token Telegram belum diatur." }, 503) };
   }
-  if (verifyTelegramInitData(readInitData(request))) return { ok: true };
+  const identity = verifyTelegramInitData(readInitData(request));
+  if (identity) return { ok: true, actor: identity.id };
   return { ok: false, response: json({ ok: false, error: "Buka aplikasi ini dari Telegram." }, 401) };
 }
 

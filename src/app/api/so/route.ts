@@ -124,11 +124,14 @@ export function OPTIONS() {
 
 export async function GET(request: Request) {
   try {
-    const limited = rateLimit(`so:get:${clientKey(request)}`, GET_LIMIT_PER_MINUTE);
+    const limited = rateLimit(`so:get:${clientKey()}`, GET_LIMIT_PER_MINUTE * 5);
     if (!limited.ok) return tooManyRequests(limited.retryAfterSec);
 
     const auth = authorizeHistory(request);
     if (!auth.ok) return auth.response;
+
+    const actorLimited = rateLimit(`so:get:actor:${auth.actor}`, GET_LIMIT_PER_MINUTE);
+    if (!actorLimited.ok) return tooManyRequests(actorLimited.retryAfterSec);
 
     const url = new URL(request.url);
     const limit = parseLimit(url.searchParams.get("limit"));
@@ -160,7 +163,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const limited = rateLimit(`so:post:${clientKey(request)}`, POST_LIMIT_PER_MINUTE);
+    const limited = rateLimit(`so:post:${clientKey()}`, POST_LIMIT_PER_MINUTE * 5);
     if (!limited.ok) return tooManyRequests(limited.retryAfterSec);
 
     const raw = await readJsonBody(request);
@@ -168,6 +171,9 @@ export async function POST(request: Request) {
 
     const auth = authorizeSubmit(request);
     if (!auth.ok) return auth.response;
+
+    const actorLimited = rateLimit(`so:post:actor:${auth.identity?.id ?? "local"}`, POST_LIMIT_PER_MINUTE);
+    if (!actorLimited.ok) return tooManyRequests(actorLimited.retryAfterSec);
 
     const parsed = validateSubmission(raw.body);
     if (!parsed.ok) {

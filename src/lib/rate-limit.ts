@@ -18,10 +18,9 @@ function prune(now: number) {
   if (oldest) buckets.delete(oldest);
 }
 
-export function clientKey(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  return forwarded || realIp || "unknown";
+export function clientKey(): string {
+  // Forwarding headers can be set by the caller, so they are not used as the visitor key.
+  return "global";
 }
 
 export function rateLimit(
