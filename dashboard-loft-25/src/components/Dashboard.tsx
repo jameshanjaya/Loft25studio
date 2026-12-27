@@ -444,7 +444,8 @@ function ShiftPanel({ shifts, loading }: { shifts: ShiftEntry[]; loading: boolea
       </div>
 
       <div>
-        <h2 className="mb-3 text-base font-semibold">Jadwal Mingguan (Senin–Minggu)</h2>
+        <h2 className="text-base font-semibold">Jadwal Mingguan (Senin–Minggu)</h2>
+        <p className="mb-3 mt-1 text-xs text-[#5D6B62]">Jadwal tetap mulai Senin, 28 Des 2026.</p>
 
         <div className="hidden overflow-x-auto rounded-2xl border border-[#DCE6DE] bg-white md:block">
           <table className="w-full min-w-[860px] text-left text-sm">

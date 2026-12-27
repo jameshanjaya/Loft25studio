@@ -1,6 +1,6 @@
 # dashboard loft 25
 
-Papan stok read-only untuk kru Loft25 Matcha Studio. Ada dua tab: `Stok Berjalan` dan `Schedule Shift`. Stok Day-0, forecast Nataru 7 hari, rekomendasi PO, dan jadwal mingguan Tia, Saski, dan Tara sudah terisi.
+Papan stok read-only untuk kru Loft25 Matcha Studio. Ada dua tab: `Stok Berjalan` dan `Schedule Shift`. Stok Day-0, forecast Nataru 7 hari, rekomendasi PO, dan jadwal tetap Tia, Saski, dan Tara mulai 28 Des 2026 sudah terisi.
 
 ## Jalanin lokal
 
