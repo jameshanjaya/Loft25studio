@@ -5,6 +5,7 @@ const MAX_AUTH_AGE_SEC = 60 * 60 * 24;
 export type TelegramIdentity = {
   id: string;
   name: string;
+  chatId: string | null;
 };
 
 function botToken(): string {
@@ -12,7 +13,31 @@ function botToken(): string {
 }
 
 function opsChatId(): string {
-  return process.env.TELEGRAM_OPS_CHAT_ID?.trim() ?? "";
+  return normalizeChatId(process.env.TELEGRAM_OPS_CHAT_ID ?? "");
+}
+
+export function normalizeChatId(raw: string): string {
+  return raw.trim().replace(/^['"]|['"]$/g, "");
+}
+
+export function chatIdsMatch(left: string, right: string): boolean {
+  const a = chatIdCandidates(left);
+  const b = new Set(chatIdCandidates(right));
+  return a.some((id) => b.has(id));
+}
+
+function chatIdCandidates(raw: string): string[] {
+  const cleaned = normalizeChatId(raw);
+  if (!cleaned) return [];
+  const ids = new Set<string>([cleaned]);
+  if (/^\d+$/.test(cleaned)) {
+    ids.add(`-${cleaned}`);
+    if (!cleaned.startsWith("100")) ids.add(`-100${cleaned}`);
+  }
+  if (/^-\d+$/.test(cleaned) && !cleaned.startsWith("-100")) {
+    ids.add(`-100${cleaned.slice(1)}`);
+  }
+  return [...ids];
 }
 
 function published(): boolean {
@@ -52,31 +77,72 @@ const MEMBER_OK = new Set(["creator", "administrator", "member"]);
 const membershipCache = new Map<string, { ok: boolean; expiresAt: number }>();
 const MEMBERSHIP_TTL_MS = 60_000;
 
-export async function isOpsGroupMember(userId: string): Promise<boolean | null> {
+async function telegramGet(method: string, params: Record<string, string>): Promise<{
+  ok?: boolean;
+  description?: string;
+  result?: { status?: string; is_member?: boolean; id?: number };
+}> {
   const token = botToken();
-  const chatId = opsChatId();
-  if (!token || !chatId) return null;
+  const url = new URL(`https://api.telegram.org/bot${token}/${method}`);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  const response = await fetch(url, { method: "GET", cache: "no-store" });
+  return (await response.json()) as {
+    ok?: boolean;
+    description?: string;
+    result?: { status?: string; is_member?: boolean; id?: number };
+  };
+}
 
-  const cached = membershipCache.get(userId);
+function memberFromStatus(payload: { ok?: boolean; result?: { status?: string; is_member?: boolean } }): boolean {
+  const status = payload.result?.status ?? "";
+  return Boolean(payload.ok) && (MEMBER_OK.has(status) || (status === "restricted" && payload.result?.is_member === true));
+}
+
+export async function isOpsGroupMember(userId: string, launchChatId?: string | null): Promise<boolean | null> {
+  const token = botToken();
+  const configuredChatId = opsChatId();
+  if (!token || !configuredChatId) return null;
+
+  if (launchChatId && chatIdsMatch(launchChatId, configuredChatId)) return true;
+
+  const cacheKey = `${configuredChatId}:${userId}`;
+  const cached = membershipCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.ok;
 
-  const url = new URL(`https://api.telegram.org/bot${token}/getChatMember`);
-  url.searchParams.set("chat_id", chatId);
-  url.searchParams.set("user_id", userId);
+  let sawDefinitiveMiss = false;
+  let sawApiFailure = false;
 
-  try {
-    const response = await fetch(url, { method: "GET", cache: "no-store" });
-    const payload = (await response.json()) as {
-      ok?: boolean;
-      result?: { status?: string; is_member?: boolean };
-    };
-    const status = payload.result?.status ?? "";
-    const ok = Boolean(payload.ok) && (MEMBER_OK.has(status) || (status === "restricted" && payload.result?.is_member === true));
-    membershipCache.set(userId, { ok, expiresAt: Date.now() + MEMBERSHIP_TTL_MS });
-    return ok;
-  } catch {
+  for (const chatId of chatIdCandidates(configuredChatId)) {
+    try {
+      const payload = await telegramGet("getChatMember", { chat_id: chatId, user_id: userId });
+      if (payload.ok) {
+        const ok = memberFromStatus(payload);
+        membershipCache.set(cacheKey, { ok, expiresAt: Date.now() + MEMBERSHIP_TTL_MS });
+        return ok;
+      }
+      const description = (payload.description ?? "").toLowerCase();
+      if (description.includes("user not found") || description.includes("participant_id_invalid")) {
+        sawDefinitiveMiss = true;
+        continue;
+      }
+      if (description.includes("chat not found") || description.includes("bot is not a member")) {
+        sawApiFailure = true;
+        continue;
+      }
+      sawApiFailure = true;
+    } catch {
+      sawApiFailure = true;
+    }
+  }
+
+  if (sawDefinitiveMiss && !sawApiFailure) {
+    membershipCache.set(cacheKey, { ok: false, expiresAt: Date.now() + MEMBERSHIP_TTL_MS });
     return false;
   }
+  if (sawApiFailure) {
+    throw new Error("Telegram membership check failed");
+  }
+  return false;
 }
 
 export function verifyTelegramInitData(initData: string): TelegramIdentity | null {
@@ -106,9 +172,25 @@ export function verifyTelegramInitData(initData: string): TelegramIdentity | nul
   if (!rawUser) return null;
   try {
     const user = JSON.parse(rawUser) as { id?: unknown; first_name?: unknown; last_name?: unknown; username?: unknown };
-    const id = typeof user.id === "number" && Number.isInteger(user.id) && user.id > 0 ? String(user.id) : "";
+    const id =
+      typeof user.id === "number" && Number.isInteger(user.id) && user.id > 0
+        ? String(user.id)
+        : typeof user.id === "string" && /^\d{1,20}$/.test(user.id)
+          ? user.id
+          : "";
     if (!id) return null;
-    return { id, name: reporterName(user) };
+    let chatId: string | null = null;
+    const rawChat = params.get("chat");
+    if (rawChat) {
+      try {
+        const chat = JSON.parse(rawChat) as { id?: unknown };
+        if (typeof chat.id === "number" && Number.isInteger(chat.id)) chatId = String(chat.id);
+        if (typeof chat.id === "string" && /^-?\d+$/.test(chat.id)) chatId = chat.id;
+      } catch {
+        chatId = null;
+      }
+    }
+    return { id, name: reporterName(user), chatId };
   } catch {
     return null;
   }

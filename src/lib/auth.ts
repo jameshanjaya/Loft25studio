@@ -10,7 +10,7 @@ import {
 } from "@/lib/telegram";
 
 function syncToken(): string {
-  return (process.env.LOFT25_SO_SYNC_TOKEN ?? "").trim();
+  return (process.env.LOFT25_SO_SYNC_TOKEN ?? "").trim().replace(/^['"]|['"]$/g, "");
 }
 
 function digest(value: string): Buffer {
@@ -22,28 +22,42 @@ function tokensMatch(provided: string, expected: string): boolean {
   return timingSafeEqual(digest(provided), digest(expected));
 }
 
-export function readSyncToken(request: Request): string {
+export function readSyncTokens(request: Request): string[] {
+  const tokens: string[] = [];
   const authorization = (request.headers.get("authorization") ?? "").trim();
   if (authorization.toLowerCase().startsWith("bearer ")) {
-    return authorization.slice(7).trim();
+    tokens.push(authorization.slice(7).trim().replace(/^['"]|['"]$/g, ""));
+  } else if (authorization) {
+    tokens.push(authorization.replace(/^['"]|['"]$/g, ""));
   }
-  return (request.headers.get("x-so-sync-token") ?? "").trim();
+  const headerToken = (request.headers.get("x-so-sync-token") ?? "").trim().replace(/^['"]|['"]$/g, "");
+  if (headerToken) tokens.push(headerToken);
+  return tokens.filter(Boolean);
+}
+
+export function readSyncToken(request: Request): string {
+  return readSyncTokens(request)[0] ?? "";
 }
 
 export function hasValidSyncToken(request: Request): boolean {
-  return tokensMatch(readSyncToken(request), syncToken());
+  const expected = syncToken();
+  return readSyncTokens(request).some((provided) => tokensMatch(provided, expected));
 }
 
-async function requireOpsMember(userId: string): Promise<Response | null> {
+async function requireOpsMember(identity: TelegramIdentity): Promise<Response | null> {
   if (!opsMembershipRequired()) return null;
-  const member = await isOpsGroupMember(userId);
-  if (member == null) {
-    return json({ ok: false, error: "Aplikasi belum siap. ID grup Loft 25 ops belum diatur." }, 503);
+  try {
+    const member = await isOpsGroupMember(identity.id, identity.chatId);
+    if (member == null) {
+      return json({ ok: false, error: "Aplikasi belum siap. ID grup Loft 25 ops belum diatur." }, 503);
+    }
+    if (!member) {
+      return json({ ok: false, error: "Hanya anggota grup Loft 25 ops yang bisa isi SO." }, 403);
+    }
+    return null;
+  } catch {
+    return json({ ok: false, error: "Gagal memeriksa anggota grup Loft 25 ops." }, 503);
   }
-  if (!member) {
-    return json({ ok: false, error: "Hanya anggota grup Loft 25 ops yang bisa isi SO." }, 403);
-  }
-  return null;
 }
 
 export async function authorizeHistory(
@@ -58,7 +72,7 @@ export async function authorizeHistory(
   if (!identity) {
     return { ok: false, response: json({ ok: false, error: "Buka aplikasi ini dari Telegram." }, 401) };
   }
-  const denied = await requireOpsMember(identity.id);
+  const denied = await requireOpsMember(identity);
   if (denied) return { ok: false, response: denied };
   return { ok: true, actor: identity.id };
 }
@@ -74,7 +88,7 @@ export async function authorizeSubmit(
   if (!identity) {
     return { ok: false, response: json({ ok: false, error: "Buka aplikasi ini dari Telegram." }, 401) };
   }
-  const denied = await requireOpsMember(identity.id);
+  const denied = await requireOpsMember(identity);
   if (denied) return { ok: false, response: denied };
   return { ok: true, identity };
 }
