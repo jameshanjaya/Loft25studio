@@ -127,7 +127,7 @@ export async function GET(request: Request) {
     const limited = rateLimit(`so:get:${clientKey()}`, GET_LIMIT_PER_MINUTE * 5);
     if (!limited.ok) return tooManyRequests(limited.retryAfterSec);
 
-    const auth = authorizeHistory(request);
+    const auth = await authorizeHistory(request);
     if (!auth.ok) return auth.response;
 
     const actorLimited = rateLimit(`so:get:actor:${auth.actor}`, GET_LIMIT_PER_MINUTE);
@@ -169,7 +169,7 @@ export async function POST(request: Request) {
     const raw = await readJsonBody(request);
     if (!raw.ok) return raw.response;
 
-    const auth = authorizeSubmit(request);
+    const auth = await authorizeSubmit(request);
     if (!auth.ok) return auth.response;
 
     const actorLimited = rateLimit(`so:post:actor:${auth.identity?.id ?? "local"}`, POST_LIMIT_PER_MINUTE);

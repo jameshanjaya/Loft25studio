@@ -11,8 +11,16 @@ function botToken(): string {
   return process.env.TELEGRAM_BOT_TOKEN?.trim() ?? "";
 }
 
+function opsChatId(): string {
+  return process.env.TELEGRAM_OPS_CHAT_ID?.trim() ?? "";
+}
+
 function published(): boolean {
   return (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
+}
+
+export function opsMembershipRequired(): boolean {
+  return published() || opsChatId() !== "";
 }
 
 export function telegramAuthRequired(): boolean {
@@ -38,6 +46,37 @@ function reporterName(user: { first_name?: unknown; last_name?: unknown; usernam
 
 export function readInitData(request: Request): string {
   return request.headers.get("x-telegram-init-data")?.trim() ?? "";
+}
+
+const MEMBER_OK = new Set(["creator", "administrator", "member"]);
+const membershipCache = new Map<string, { ok: boolean; expiresAt: number }>();
+const MEMBERSHIP_TTL_MS = 60_000;
+
+export async function isOpsGroupMember(userId: string): Promise<boolean | null> {
+  const token = botToken();
+  const chatId = opsChatId();
+  if (!token || !chatId) return null;
+
+  const cached = membershipCache.get(userId);
+  if (cached && cached.expiresAt > Date.now()) return cached.ok;
+
+  const url = new URL(`https://api.telegram.org/bot${token}/getChatMember`);
+  url.searchParams.set("chat_id", chatId);
+  url.searchParams.set("user_id", userId);
+
+  try {
+    const response = await fetch(url, { method: "GET", cache: "no-store" });
+    const payload = (await response.json()) as {
+      ok?: boolean;
+      result?: { status?: string; is_member?: boolean };
+    };
+    const status = payload.result?.status ?? "";
+    const ok = Boolean(payload.ok) && (MEMBER_OK.has(status) || (status === "restricted" && payload.result?.is_member === true));
+    membershipCache.set(userId, { ok, expiresAt: Date.now() + MEMBERSHIP_TTL_MS });
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 export function verifyTelegramInitData(initData: string): TelegramIdentity | null {

@@ -13,7 +13,7 @@ env -u DATABASE_URL npm run dev
 
 Buka `http://127.0.0.1:43125`. Di browser biasa, isi **Nama Pelapor**. Di Telegram, nama dan user ID diambil dari data login Telegram yang sudah diverifikasi server.
 
-Saat dipublikasikan, kirim SO dan riwayat hanya bisa dari Telegram. Bot Sisca Opname membaca riwayat dengan kunci `LOFT25_SO_SYNC_TOKEN`.
+Saat dipublikasikan, kirim SO dan riwayat hanya bisa dari Telegram, dan hanya untuk anggota grup **Loft 25 ops**. Bot Sisca Opname membaca riwayat dengan kunci `LOFT25_SO_SYNC_TOKEN`.
 
 ## API
 
@@ -27,4 +27,4 @@ Saat dipublikasikan, kirim SO dan riwayat hanya bisa dari Telegram. Bot Sisca Op
 - `GET /api/so?after_id=12` entri dengan `id` lebih besar dari 12, urut lama ke baru, untuk sinkron bot Sisca Opname
 - Bot mengirim `Authorization: Bearer <LOFT25_SO_SYNC_TOKEN>`
 
-Database lokal memakai PGlite di `.pglite/`. Saat dipublikasikan, aplikasi memakai Postgres dari `DATABASE_URL`, memverifikasi login Telegram dengan `TELEGRAM_BOT_TOKEN`, dan membuka sinkron bot dengan `LOFT25_SO_SYNC_TOKEN`.
+Database lokal memakai PGlite di `.pglite/`. Saat dipublikasikan, aplikasi memakai Postgres dari `DATABASE_URL`, memverifikasi login Telegram dengan `TELEGRAM_BOT_TOKEN`, mengecek keanggotaan grup dengan `TELEGRAM_OPS_CHAT_ID`, dan membuka sinkron bot dengan `LOFT25_SO_SYNC_TOKEN`.
