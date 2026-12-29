@@ -17,10 +17,10 @@ export const SO_MODES = [
   { id: "harian", toggle: "SO Harian (4)", title: "SO Harian", session_label: "SO Harian", submit: "Kirim SO Harian" },
   {
     id: "mingguan",
-    toggle: "SO Mingguan (17)",
+    toggle: "SO Mingguan (19)",
     title: "SO Mingguan",
     session_label: "SO Mingguan (Selasa)",
-    submit: "Kirim SO Mingguan (17 Item)",
+    submit: "Kirim SO Mingguan (19 Item)",
   },
 ] as const;
 
@@ -40,6 +40,8 @@ export const WEEKLY_ITEMS = [
   { name: "Corn Powder", unit: "gr" },
   { name: "Corn Syrup", unit: "ml" },
   { name: "Sugar Syrup", unit: "gr" },
+  { name: "Mascarpone", unit: "gr" },
+  { name: "Otten Premium Blend", unit: "gr" },
 ] as const;
 
 /**
@@ -113,6 +115,11 @@ export const WEEKLY_PACK_RULES: Record<string, WeeklyPackRule> = {
     base: "gr",
     looseLabel: "Sisa eceran (gr)",
   },
+  "Corn Powder": {
+    containers: [{ key: "pack", label: "Pack utuh", size: 980 }],
+    base: "gr",
+    looseLabel: "Sisa eceran (gr)",
+  },
   "Corn Syrup": {
     containers: [{ key: "botol", label: "Botol utuh", size: 735 }],
     base: "ml",
@@ -123,6 +130,16 @@ export const WEEKLY_PACK_RULES: Record<string, WeeklyPackRule> = {
     base: "gr",
     tare: 90,
     looseLabel: "Angka timbangan jerigen kebuka, termasuk jerigen (gr)",
+  },
+  Mascarpone: {
+    containers: [{ key: "pack", label: "Pack utuh", size: 2000 }],
+    base: "gr",
+    looseLabel: "Sisa eceran (gr)",
+  },
+  "Otten Premium Blend": {
+    containers: [{ key: "pack", label: "Pack utuh", size: 1000 }],
+    base: "gr",
+    looseLabel: "Sisa eceran (gr)",
   },
 };
 

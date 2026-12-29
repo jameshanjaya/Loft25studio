@@ -1,6 +1,6 @@
 # Loft25 · SO Harian
 
-Telegram Mini App untuk stock opname outlet Loft25. Crew membuka aplikasi dari grup **Loft 25 ops**, memilih **SO Harian (4 item)** atau **SO Mingguan Selasa (17 item)**, lalu mengirim hitungan ke database.
+Telegram Mini App untuk stock opname outlet Loft25. Crew membuka aplikasi dari grup **Loft 25 ops**, memilih **SO Harian (4 item)** atau **SO Mingguan Selasa (19 item)**, lalu mengirim hitungan ke database.
 
 Deep link: `?mode=mingguan` atau Telegram `startapp=mingguan` membuka mode mingguan. Tanpa parameter itu, aplikasi terbuka di mode harian.
 

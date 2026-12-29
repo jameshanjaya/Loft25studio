@@ -418,7 +418,7 @@ export function SoApp() {
         </div>
         <p className="hero-copy">
           {mode === "mingguan"
-            ? "Isi 4 item wajib plus 13 bahan mingguan. Bahan kemasan: isi jumlah utuh + sisa eceran, total dihitung otomatis. Bahan kosong tidak dikirim."
+            ? "Isi 4 item wajib plus 15 bahan mingguan. Bahan kemasan: isi jumlah utuh + sisa eceran, total dihitung otomatis. Bahan kosong tidak dikirim."
             : "Hitung pack matcha 500 gr plus sisa gram. Total muncul otomatis, tanpa hitung manual."}
         </p>
         {insideTelegram && reporterName ? (
@@ -599,7 +599,7 @@ export function SoApp() {
           {mode === "mingguan" ? (
             <section className="item-list">
               <div className="section-head">
-                <h2>Bahan Mingguan (13 item)</h2>
+                <h2>Bahan Mingguan (15 item)</h2>
                 <span>Opsional</span>
               </div>
               {WEEKLY_ITEMS.map((item) => {
