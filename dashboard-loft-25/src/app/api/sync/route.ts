@@ -109,7 +109,12 @@ function parseItems(raw: unknown): StockItemInput[] | string {
         ? 0
         : toNumber(row.incomingQty);
     const forecast7dQty = optionalNumber(row.forecast7dQty);
-    const fallback = defaultPoAdvice(qty, threshold ?? 0, forecast7dQty ?? null);
+    const fallback = defaultPoAdvice(
+      qty,
+      threshold ?? 0,
+      forecast7dQty ?? null,
+      toNumber(row.orderPack),
+    );
     const recommendedPoQty =
       row.recommendedPoQty === undefined
         ? fallback.recommendedPoQty

@@ -156,6 +156,7 @@ export function defaultPoAdvice(
   qty: number | null,
   threshold: number,
   forecast7dQty: number | null = null,
+  orderPack: number | null = null,
 ): { recommendedPoQty: number | null; poReason: string } {
   const status = computeForecastStatus(qty, threshold, forecast7dQty);
   if (status === "BELUM SO") {
@@ -164,16 +165,19 @@ export function defaultPoAdvice(
   if (status === "AMAN") {
     return { recommendedPoQty: 0, poReason: "Stok masih di atas threshold PO" };
   }
+  const pack = orderPack && orderPack > 0 ? orderPack : 1;
   const gap = Math.max(0, threshold - (qty ?? 0));
+  const rawNeed = gap > 0 ? gap : pack;
+  const recommendedPoQty = Math.ceil(rawNeed / pack) * pack;
   if (status === "KRITIS") {
     return {
-      recommendedPoQty: gap,
-      poReason: "Sisa kritis, isi sampai threshold PO",
+      recommendedPoQty,
+      poReason: "Tanpa data pemakaian. Sisa kritis vs threshold, isi sampai di atas threshold",
     };
   }
   return {
-    recommendedPoQty: gap,
-    poReason: "Sisa sudah di atau bawah threshold PO",
+    recommendedPoQty,
+    poReason: "Tanpa data pemakaian. Sisa di atau bawah threshold, PO mengikuti threshold",
   };
 }
 

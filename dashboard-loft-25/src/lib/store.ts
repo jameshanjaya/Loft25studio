@@ -48,9 +48,15 @@ type ShiftRow = {
 };
 
 const DEFAULT_POS_NOTE =
-  "POS 13–26 Des 2026. Forecast Nataru 27 Des–2 Jan (+28% libur). Status ikut sisa vs kebutuhan 7 hari.";
+  "Rata-rata harian 1 Okt–31 Okt, 31 hari. POS item hanya sampai 31 Okt; Nov–28 Des belum ada ekspor. GoFood/Grab tanpa qty item. Matcha signature & latte pakai resep oatmilk 40/60 ml. Stok SO 29 Des 20.48 WIB.";
 
-function mapItem(row: ItemRow): StockItem {
+function basisPrefix(note: string, forecast7dQty: number | null): string {
+  if (forecast7dQty === null || forecast7dQty <= 0) return "Tanpa data pemakaian. ";
+  const first = note.split(". ")[0]?.trim();
+  return first ? `${first}. ` : "";
+}
+
+function mapItem(row: ItemRow, posWindowNote: string): StockItem {
   const qty = toNumber(row.qty);
   const threshold = toNumber(row.threshold) ?? 0;
   const incomingQty = toNumber(row.incoming_qty) ?? 0;
@@ -66,13 +72,10 @@ function mapItem(row: ItemRow): StockItem {
     orderPackLabel: row.order_pack_label,
     unit: row.unit,
   });
-  const fallback = counted ?? defaultPoAdvice(qty, threshold, forecast7dQty);
-  const recommendedPoQty =
-    counted?.recommendedPoQty ??
-    (row.recommended_po_qty === null || row.recommended_po_qty === undefined
-      ? fallback.recommendedPoQty
-      : toNumber(row.recommended_po_qty));
-  const poReason = counted?.poReason || row.po_reason?.trim() || fallback.poReason;
+  const fallback =
+    counted ?? defaultPoAdvice(qty, threshold, forecast7dQty, toNumber(row.order_pack));
+  const recommendedPoQty = counted?.recommendedPoQty ?? fallback.recommendedPoQty;
+  const poReason = `${basisPrefix(posWindowNote, forecast7dQty)}${counted?.poReason || fallback.poReason}`;
   return {
     name: row.name,
     unit: row.unit,
@@ -129,10 +132,11 @@ export async function readStock(): Promise<{
      from staff_shifts order by sort_order asc, id asc`,
   );
   const updated = meta[0]?.updated_at ? new Date(meta[0].updated_at) : new Date();
+  const posWindowNote = meta[0]?.pos_window_note?.trim() || DEFAULT_POS_NOTE;
   return {
     updatedAtWib: formatWib(updated),
-    posWindowNote: meta[0]?.pos_window_note?.trim() || DEFAULT_POS_NOTE,
-    items: rows.map(mapItem),
+    posWindowNote,
+    items: rows.map((row) => mapItem(row, posWindowNote)),
     shifts: shifts.map(mapShift),
   };
 }
@@ -145,6 +149,10 @@ export type SoRow = {
 
 export async function applySoRows(rows: SoRow[], updatedAt?: Date): Promise<void> {
   await withTransaction(async (query) => {
+    const meta = await query<{ pos_window_note: string | null }>(
+      "select pos_window_note from stock_meta where id = 1",
+    );
+    const posWindowNote = meta[0]?.pos_window_note?.trim() || DEFAULT_POS_NOTE;
     for (const row of rows) {
       const existing = await query<ItemRow>(
         `select name, category, unit, qty, incoming_qty, threshold,
@@ -159,11 +167,14 @@ export async function applySoRows(rows: SoRow[], updatedAt?: Date): Promise<void
         throw new Error(`item tidak ditemukan: ${row.name}`);
       }
       const incomingQty = row.incomingQty ?? toNumber(current.incoming_qty) ?? 0;
-      const mapped = mapItem({
-        ...current,
-        qty: row.qty,
-        incoming_qty: incomingQty,
-      });
+      const mapped = mapItem(
+        {
+          ...current,
+          qty: row.qty,
+          incoming_qty: incomingQty,
+        },
+        posWindowNote,
+      );
       await query(
         `update stock_items
          set qty = $2,
@@ -185,11 +196,7 @@ export async function applySoRows(rows: SoRow[], updatedAt?: Date): Promise<void
       );
     }
 
-    const currentMeta = await query<MetaRow>(
-      "select updated_at, pos_window_note from stock_meta where id = 1",
-    );
     const nextUpdated = updatedAt ?? new Date();
-    const posWindowNote = currentMeta[0]?.pos_window_note ?? DEFAULT_POS_NOTE;
     await query(
       `insert into stock_meta (id, updated_at, pos_window_note) values (1, $1, $2)
        on conflict (id) do update set updated_at = excluded.updated_at, pos_window_note = excluded.pos_window_note`,
