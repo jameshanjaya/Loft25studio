@@ -11,6 +11,9 @@ import {
   OUTLET_LABEL,
   SO_MODES,
   WEEKLY_ITEMS,
+  WEEKLY_PACK_RULES,
+  convertWeeklyPack,
+  weeklyPackHint,
   formatMatchaBreakdown,
   formatMatchaTotal,
   formatWibDisplay,
@@ -67,6 +70,11 @@ declare global {
 const emptyMatcha: MatchaDraft = { packs: "", loose_grams: "" };
 const emptyCups = { cup_12oz_pcs: "", cup_22oz_pcs: "" };
 const emptyWeekly = Object.fromEntries(WEEKLY_ITEMS.map((item) => [item.name, ""])) as Record<string, string>;
+const emptyWeeklyPacks = Object.fromEntries(
+  Object.keys(WEEKLY_PACK_RULES).map((name) => [name, {} as Record<string, string>]),
+) as Record<string, Record<string, string>>;
+
+type FilledWeekly = { name: string; qty: number; unit: ExtraUnit; breakdown?: string };
 
 function telegramUser(): TelegramUser | null {
   return window.Telegram?.WebApp?.initDataUnsafe?.user ?? null;
@@ -116,6 +124,7 @@ export function SoApp() {
   const [matcha, setMatcha] = useState({ matcha_mori: emptyMatcha, matcha_hikari: emptyMatcha });
   const [cups, setCups] = useState(emptyCups);
   const [weekly, setWeekly] = useState<Record<string, string>>(emptyWeekly);
+  const [weeklyPacks, setWeeklyPacks] = useState<Record<string, Record<string, string>>>(emptyWeeklyPacks);
   const [extras, setExtras] = useState<ExtraDraft[]>([]);
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -206,14 +215,22 @@ export function SoApp() {
     [cups],
   );
 
-  const filledWeekly = useMemo(() => {
+  const filledWeekly = useMemo<FilledWeekly[]>(() => {
     if (mode !== "mingguan") return [];
-    return WEEKLY_ITEMS.flatMap((item) => {
-      const qty = parseWeeklyQty(weekly[item.name] ?? "", item.unit);
+    return WEEKLY_ITEMS.flatMap((item): FilledWeekly[] => {
+      const rule = WEEKLY_PACK_RULES[item.name];
+      if (rule) {
+        const res = convertWeeklyPack(rule, weeklyPacks[item.name] ?? {});
+        if (!res.ok || res.empty) return [];
+        return [{ name: item.name, qty: res.total, unit: item.unit, breakdown: res.breakdown }];
+      }
+      const raw = weekly[item.name] ?? "";
+      if (raw.trim() === "") return [];
+      const qty = parseWeeklyQty(raw, item.unit);
       if (qty == null) return [];
       return [{ name: item.name, qty, unit: item.unit }];
     });
-  }, [mode, weekly]);
+  }, [mode, weekly, weeklyPacks]);
 
   function apiHeaders(jsonBody = false): HeadersInit {
     const headers: Record<string, string> = {};
@@ -255,6 +272,15 @@ export function SoApp() {
     }
     if (mode === "mingguan") {
       for (const item of WEEKLY_ITEMS) {
+        const rule = WEEKLY_PACK_RULES[item.name];
+        if (rule) {
+          const res = convertWeeklyPack(rule, weeklyPacks[item.name] ?? {});
+          if (!res.ok) {
+            next.weekly = `${item.name}: ${res.error}`;
+            break;
+          }
+          continue;
+        }
         const raw = weekly[item.name] ?? "";
         if (raw.trim() !== "" && parseWeeklyQty(raw, item.unit) == null) {
           next.weekly = "Jumlah bahan mingguan harus angka 0 atau lebih.";
@@ -344,6 +370,7 @@ export function SoApp() {
     setMatcha({ matcha_mori: emptyMatcha, matcha_hikari: emptyMatcha });
     setCups(emptyCups);
     setWeekly(emptyWeekly);
+    setWeeklyPacks(emptyWeeklyPacks);
     setExtras([]);
     setNotes("");
     setErrors({});
@@ -391,7 +418,7 @@ export function SoApp() {
         </div>
         <p className="hero-copy">
           {mode === "mingguan"
-            ? "Isi 4 item wajib plus 13 bahan mingguan. Bahan kosong tidak dikirim."
+            ? "Isi 4 item wajib plus 13 bahan mingguan. Bahan kemasan: isi jumlah utuh + sisa eceran, total dihitung otomatis. Bahan kosong tidak dikirim."
             : "Hitung pack matcha 500 gr plus sisa gram. Total muncul otomatis, tanpa hitung manual."}
         </p>
         {insideTelegram && reporterName ? (
@@ -458,7 +485,10 @@ export function SoApp() {
           </dl>
           {success.extra_items.length > 0 ? (
             <p className="notes">
-              Tambahan: {success.extra_items.map((item) => `${item.name} ${item.qty} ${item.unit}`).join(", ")}
+              Tambahan:{" "}
+              {success.extra_items
+                .map((item) => (item.breakdown ? `${item.name} ${item.breakdown}` : `${item.name} ${item.qty} ${item.unit}`))
+                .join(", ")}
             </p>
           ) : null}
           <div className="stack-actions">
@@ -572,25 +602,78 @@ export function SoApp() {
                 <h2>Bahan Mingguan (13 item)</h2>
                 <span>Opsional</span>
               </div>
-              {WEEKLY_ITEMS.map((item) => (
-                <label key={item.name} className="weekly-row">
-                  <div>
-                    <strong>{item.name}</strong>
-                    <small>{item.unit}</small>
+              {WEEKLY_ITEMS.map((item) => {
+                const rule = WEEKLY_PACK_RULES[item.name];
+                if (!rule) {
+                  return (
+                    <label key={item.name} className="weekly-row">
+                      <div>
+                        <strong>{item.name}</strong>
+                        <small>{item.unit}</small>
+                      </div>
+                      <input
+                        value={weekly[item.name] ?? ""}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setWeekly((current) => ({ ...current, [item.name]: value }));
+                          setErrors((current) => ({ ...current, weekly: undefined }));
+                        }}
+                        inputMode={item.unit === "pcs" ? "numeric" : "decimal"}
+                        placeholder="0"
+                        aria-label={`${item.name} dalam ${item.unit}`}
+                      />
+                    </label>
+                  );
+                }
+                const draft = weeklyPacks[item.name] ?? {};
+                const res = convertWeeklyPack(rule, draft);
+                const setField = (key: string, value: string) => {
+                  setWeeklyPacks((current) => ({
+                    ...current,
+                    [item.name]: { ...(current[item.name] ?? {}), [key]: value },
+                  }));
+                  setErrors((current) => ({ ...current, weekly: undefined }));
+                };
+                return (
+                  <div key={item.name} className="weekly-pack">
+                    <div className="weekly-pack-head">
+                      <strong>{item.name}</strong>
+                      <small>{weeklyPackHint(rule)}</small>
+                    </div>
+                    <div className={`weekly-pack-fields${rule.containers.length > 1 ? " three" : ""}`}>
+                      {rule.containers.map((c) => (
+                        <label key={c.key}>
+                          <span>{c.label}</span>
+                          <input
+                            value={draft[c.key] ?? ""}
+                            onChange={(event) => setField(c.key, event.target.value)}
+                            inputMode="numeric"
+                            placeholder="0"
+                            aria-label={`${item.name} ${c.label.toLowerCase()}`}
+                          />
+                        </label>
+                      ))}
+                      <label className={rule.tare ? "wide" : undefined}>
+                        <span>{rule.looseLabel}</span>
+                        <input
+                          value={draft.loose ?? ""}
+                          onChange={(event) => setField("loose", event.target.value)}
+                          inputMode={rule.base === "pcs" ? "numeric" : "decimal"}
+                          placeholder="0"
+                          aria-label={`${item.name} ${rule.looseLabel}`}
+                        />
+                      </label>
+                    </div>
+                    <p className={`weekly-pack-total${res.ok ? "" : " bad"}`}>
+                      {!res.ok
+                        ? res.error
+                        : res.empty
+                          ? "Belum diisi"
+                          : `Total: ${res.breakdown}`}
+                    </p>
                   </div>
-                  <input
-                    value={weekly[item.name] ?? ""}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setWeekly((current) => ({ ...current, [item.name]: value }));
-                      setErrors((current) => ({ ...current, weekly: undefined }));
-                    }}
-                    inputMode={item.unit === "pcs" ? "numeric" : "decimal"}
-                    placeholder="0"
-                    aria-label={`${item.name} dalam ${item.unit}`}
-                  />
-                </label>
-              ))}
+                );
+              })}
               {errors.weekly ? <em className="block-error">{errors.weekly}</em> : null}
             </section>
           ) : null}
@@ -692,7 +775,10 @@ export function SoApp() {
               </ul>
               {entry.extra_items.length > 0 ? (
                 <p className="notes">
-                  Tambahan: {entry.extra_items.map((item) => `${item.name} ${item.qty} ${item.unit}`).join(", ")}
+                  Tambahan:{" "}
+                {entry.extra_items
+                  .map((item) => (item.breakdown ? `${item.name} ${item.breakdown}` : `${item.name} ${item.qty} ${item.unit}`))
+                  .join(", ")}
                 </p>
               ) : null}
               {entry.notes ? <p className="notes">Catatan: {entry.notes}</p> : null}
@@ -717,7 +803,12 @@ export function SoApp() {
             </dl>
             {filledWeekly.length > 0 ? (
               <p className="notes">
-                Mingguan: {filledWeekly.map((item) => `${item.name} ${item.qty} ${item.unit}`).join(", ")}
+                Mingguan:{" "}
+                {filledWeekly
+                  .map((item) =>
+                    item.breakdown ? `${item.name} ${item.breakdown} (${item.unit})` : `${item.name} ${item.qty} ${item.unit}`,
+                  )
+                  .join(", ")}
               </p>
             ) : null}
             {extras.length > 0 ? (

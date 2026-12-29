@@ -324,3 +324,30 @@ em, .form-error, .block-error { color: var(--danger); font-style: normal; font-s
   text-align: left;
   max-width: none;
 }
+
+
+/* SO Mingguan Selasa: intact containers + loose remainder */
+.weekly-pack {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.weekly-pack-head strong { display: block; }
+.weekly-pack-head small { color: var(--muted); }
+.weekly-pack-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.weekly-pack-fields.three { grid-template-columns: 1fr 1fr 1fr; }
+.weekly-pack-fields label { display: grid; gap: 6px; align-content: end; }
+.weekly-pack-fields label.wide { grid-column: 1 / -1; }
+.weekly-pack-fields span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.weekly-pack-total { margin: 0; font-size: 13px; font-weight: 700; }
+.weekly-pack-total.bad { color: #b42318; }

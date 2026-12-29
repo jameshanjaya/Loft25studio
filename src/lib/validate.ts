@@ -163,7 +163,9 @@ export function validateSubmission(body: unknown): { ok: true; data: ValidatedSo
     if (!name || !isExtraUnit(unit) || qty == null) {
       return { ok: false, error: `Item tambahan harus punya nama, jumlah ≥ 0, dan satuan ${EXTRA_UNITS.join(" / ")}.` };
     }
-    extra_items.push({ name, qty, unit });
+    const breakdown =
+      typeof item.breakdown === "string" && item.breakdown.trim() ? item.breakdown.trim().slice(0, 160) : undefined;
+    extra_items.push(breakdown ? { name, qty, unit, breakdown } : { name, qty, unit });
   }
 
   return {
