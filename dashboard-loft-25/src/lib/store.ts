@@ -4,6 +4,7 @@ import {
   coverDays,
   defaultPoAdvice,
   formatWib,
+  recommendCountedPo,
   toNumber,
   type ShiftEntry,
   type StockItem,
@@ -54,13 +55,24 @@ function mapItem(row: ItemRow): StockItem {
   const threshold = toNumber(row.threshold) ?? 0;
   const incomingQty = toNumber(row.incoming_qty) ?? 0;
   const forecast7dQty = toNumber(row.forecast_7d_qty);
-  const status = computeForecastStatus(qty, threshold, forecast7dQty, row.status);
-  const fallback = defaultPoAdvice(qty, threshold, forecast7dQty);
+  const status = computeForecastStatus(qty, threshold, forecast7dQty);
+  const counted = recommendCountedPo({
+    qty,
+    incomingQty,
+    threshold,
+    forecast7dQty,
+    buffer3dQty: toNumber(row.buffer_3d_qty),
+    orderPack: toNumber(row.order_pack),
+    orderPackLabel: row.order_pack_label,
+    unit: row.unit,
+  });
+  const fallback = counted ?? defaultPoAdvice(qty, threshold, forecast7dQty);
   const recommendedPoQty =
-    row.recommended_po_qty === null || row.recommended_po_qty === undefined
+    counted?.recommendedPoQty ??
+    (row.recommended_po_qty === null || row.recommended_po_qty === undefined
       ? fallback.recommendedPoQty
-      : toNumber(row.recommended_po_qty);
-  const poReason = row.po_reason?.trim() || fallback.poReason;
+      : toNumber(row.recommended_po_qty));
+  const poReason = counted?.poReason || row.po_reason?.trim() || fallback.poReason;
   return {
     name: row.name,
     unit: row.unit,
@@ -123,6 +135,67 @@ export async function readStock(): Promise<{
     items: rows.map(mapItem),
     shifts: shifts.map(mapShift),
   };
+}
+
+export type SoRow = {
+  name: string;
+  qty: number | null;
+  incomingQty?: number;
+};
+
+export async function applySoRows(rows: SoRow[], updatedAt?: Date): Promise<void> {
+  await withTransaction(async (query) => {
+    for (const row of rows) {
+      const existing = await query<ItemRow>(
+        `select name, category, unit, qty, incoming_qty, threshold,
+                consumption_14d_qty, avg_daily_qty, forecast_7d_qty, buffer_3d_qty,
+                target_stock, raw_need_qty, recommended_po_qty, recommended_po_is_weekly_baseline,
+                po_reason, status, order_pack, order_pack_label, sort_order
+         from stock_items where lower(name) = lower($1)`,
+        [row.name],
+      );
+      const current = existing[0];
+      if (!current) {
+        throw new Error(`item tidak ditemukan: ${row.name}`);
+      }
+      const incomingQty = row.incomingQty ?? toNumber(current.incoming_qty) ?? 0;
+      const mapped = mapItem({
+        ...current,
+        qty: row.qty,
+        incoming_qty: incomingQty,
+      });
+      await query(
+        `update stock_items
+         set qty = $2,
+             incoming_qty = $3,
+             recommended_po_qty = $4,
+             recommended_po_is_weekly_baseline = $5,
+             po_reason = $6,
+             status = $7
+         where lower(name) = lower($1)`,
+        [
+          current.name,
+          row.qty,
+          incomingQty,
+          mapped.recommendedPoQty,
+          mapped.qty === null,
+          mapped.poReason,
+          mapped.status,
+        ],
+      );
+    }
+
+    const currentMeta = await query<MetaRow>(
+      "select updated_at, pos_window_note from stock_meta where id = 1",
+    );
+    const nextUpdated = updatedAt ?? new Date();
+    const posWindowNote = currentMeta[0]?.pos_window_note ?? DEFAULT_POS_NOTE;
+    await query(
+      `insert into stock_meta (id, updated_at, pos_window_note) values (1, $1, $2)
+       on conflict (id) do update set updated_at = excluded.updated_at, pos_window_note = excluded.pos_window_note`,
+      [nextUpdated.toISOString(), posWindowNote],
+    );
+  });
 }
 
 export async function applySync(input: {

@@ -1,9 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { applySync } from "@/lib/store";
+import { applySoRows, applySync, type SoRow } from "@/lib/store";
 import {
   STATUSES,
   defaultPoAdvice,
+  parseWibTimestamp,
   toNumber,
   type ShiftEntry,
   type StockItemInput,
@@ -46,6 +47,45 @@ function optionalText(value: unknown, max: number): string | null | undefined {
   if (!text) return null;
   if (text.length > max) return undefined;
   return text;
+}
+
+function isSoRowList(raw: unknown): boolean {
+  if (!Array.isArray(raw) || raw.length === 0) return false;
+  return raw.every((entry) => {
+    if (!entry || typeof entry !== "object") return false;
+    const row = entry as Record<string, unknown>;
+    return row.unit === undefined && row.threshold === undefined && typeof row.name === "string";
+  });
+}
+
+function parseSoRows(raw: unknown): SoRow[] | string {
+  if (!Array.isArray(raw)) return "items harus berupa daftar";
+  if (raw.length === 0) return "items tidak boleh kosong";
+  if (raw.length > MAX_ITEMS) return "items terlalu banyak";
+
+  const rows: SoRow[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") return "setiap item harus berupa objek";
+    const row = entry as Record<string, unknown>;
+    const name = typeof row.name === "string" ? row.name.trim() : "";
+    const qty = row.qty === null || row.qty === undefined || row.qty === "" ? null : toNumber(row.qty);
+    const incomingQty =
+      row.incomingQty === undefined || row.incomingQty === null || row.incomingQty === ""
+        ? undefined
+        : toNumber(row.incomingQty);
+    if (!name || name.length > MAX_TEXT) return "nama item tidak valid";
+    if (row.qty !== null && row.qty !== undefined && row.qty !== "" && (qty === null || qty < 0)) {
+      return "qty item tidak valid";
+    }
+    if (incomingQty === null || (incomingQty !== undefined && incomingQty < 0)) {
+      return "incomingQty item tidak valid";
+    }
+    if (seen.has(name.toLowerCase())) return "nama item dobel";
+    seen.add(name.toLowerCase());
+    rows.push({ name, qty, incomingQty: incomingQty ?? undefined });
+  }
+  return rows;
 }
 
 function parseItems(raw: unknown): StockItemInput[] | string {
@@ -192,12 +232,8 @@ function parseShifts(raw: unknown): ShiftEntry[] | string {
 function parseUpdatedAt(value: unknown): Date | string | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   if (typeof value !== "string") return "updatedAtWib tidak valid";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    const wibGuess = new Date(value.replace(" WIB", "+07:00").replace(" ", "T"));
-    if (Number.isNaN(wibGuess.getTime())) return "updatedAtWib tidak valid";
-    return wibGuess;
-  }
+  const parsed = parseWibTimestamp(value);
+  if (!parsed) return "updatedAtWib tidak valid";
   return parsed;
 }
 
@@ -234,7 +270,14 @@ export async function POST(request: Request) {
   }
 
   let items: StockItemInput[] | undefined;
-  if (hasItems) {
+  let soRows: SoRow[] | undefined;
+  if (hasItems && isSoRowList(payload.items)) {
+    const parsed = parseSoRows(payload.items);
+    if (typeof parsed === "string") {
+      return NextResponse.json({ error: parsed }, { status: 400 });
+    }
+    soRows = parsed;
+  } else if (hasItems) {
     const parsed = parseItems(payload.items);
     if (typeof parsed === "string") {
       return NextResponse.json({ error: parsed }, { status: 400 });
@@ -265,18 +308,33 @@ export async function POST(request: Request) {
   }
 
   try {
-    await applySync({
-      updatedAt: updatedAt ?? (hasItems || hasShifts || hasNote ? new Date() : undefined),
-      posWindowNote,
-      items,
-      shifts,
-    });
+    if (soRows) {
+      if (hasShifts || hasNote) {
+        await applySync({
+          updatedAt: updatedAt ?? new Date(),
+          posWindowNote,
+          shifts,
+        });
+      }
+      await applySoRows(soRows, updatedAt ?? new Date());
+    } else {
+      await applySync({
+        updatedAt: updatedAt ?? (hasItems || hasShifts || hasNote ? new Date() : undefined),
+        posWindowNote,
+        items,
+        shifts,
+      });
+    }
     return NextResponse.json({
       ok: true,
-      items: items?.length ?? null,
+      items: soRows?.length ?? items?.length ?? null,
       shifts: shifts?.length ?? null,
     });
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.startsWith("item tidak ditemukan:")) {
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
     return NextResponse.json({ error: "Gagal menyimpan snapshot" }, { status: 500 });
   }
 }

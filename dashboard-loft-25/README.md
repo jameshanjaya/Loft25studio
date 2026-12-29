@@ -14,7 +14,23 @@ Buka `http://127.0.0.1:3000`. Data awal 17 item, forecast 7 hari, dan jadwal shi
 ## API
 
 - `GET /api/stock` — snapshot publik: `{ updatedAtWib, posWindowNote, items, shifts }`
-- `POST /api/sync` — update `updatedAtWib`, `posWindowNote`, `items`, dan/atau `shifts`. Header: `Authorization: Bearer <SYNC_TOKEN>`
+- `POST /api/sync` — update stok dari SO. Header: `Authorization: Bearer <SYNC_TOKEN>`
+
+Contoh baris SO (hanya item yang dihitung; item lain tidak berubah). Status, cover, dan rekomendasi PO dihitung ulang dari qty baru:
+
+```json
+{
+  "updatedAtWib": "28 Des 2026, 22.12 WIB",
+  "items": [
+    { "name": "Matcha Mori", "qty": 147 },
+    { "name": "Matcha Hikari", "qty": 1078 },
+    { "name": "Cup 12oz", "qty": 221 },
+    { "name": "Cup 22oz", "qty": 478 }
+  ]
+}
+```
+
+`incomingQty` boleh dikirim per item. Kalau tidak dikirim, Barang Masuk yang tersimpan tetap dipakai. Snapshot lengkap masih bisa dikirim dengan `unit` dan `threshold` di setiap item.
 
 Kalau `SYNC_TOKEN` belum di-set, `POST /api/sync` balas 503. Halaman `/` dan `GET /api/stock` tetap jalan.
 
