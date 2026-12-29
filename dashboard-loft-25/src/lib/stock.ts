@@ -1,4 +1,4 @@
-export const STATUSES = ["KRITIS", "PERLU PO", "AMAN", "BELUM SO"] as const;
+export const STATUSES = ["KRITIS", "PERLU PO", "AMAN", "DATA KURANG", "BELUM SO"] as const;
 
 export type StockStatus = (typeof STATUSES)[number];
 
@@ -229,8 +229,10 @@ export const PURCHASE_PACKS: Record<string, PurchasePack> = {
   "Lady Finger": { size: 24, unitLabel: "pack" },
   "Sugar Syrup": { size: 2870, unitLabel: "jerigen" },
   "Corn Flakes": { size: 275, unitLabel: "dus" },
-  "Corn Powder": { size: 500, unitLabel: "pack" },
+  "Corn Powder": { size: 980, unitLabel: "pack" },
   "Corn Syrup": { size: 735, unitLabel: "botol" },
+  Mascarpone: { size: 2000, unitLabel: "pack" },
+  "Otten Premium Blend": { size: 1000, unitLabel: "pack" },
 };
 
 export function isCupItem(name: string): boolean {
@@ -342,6 +344,7 @@ export function statusRank(status: StockStatus): number {
       return 1;
     case "AMAN":
       return 2;
+    case "DATA KURANG":
     case "BELUM SO":
       return 3;
   }

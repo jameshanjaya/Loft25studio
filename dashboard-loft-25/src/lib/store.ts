@@ -91,10 +91,21 @@ function mapItem(row: ItemRow, plan: OrderPlan): StockItem {
   });
   const catalogPack = purchasePack(row.name);
   const fallback = counted ?? defaultPoAdvice(qty, threshold, null, catalogPack?.size ?? toNumber(row.order_pack));
-  const status = qty === null ? "BELUM SO" : (counted?.status ?? computeForecastStatus(qty, threshold, null));
-  const recommendedPoQty = counted?.recommendedPoQty ?? fallback.recommendedPoQty;
-  const needQty = counted?.needQty ?? null;
-  const poReason = `${basisPrefix(avgDailyQty, row.unit)}${counted?.poReason || fallback.poReason}`;
+  const missingSo = qty === null;
+  const status = missingSo ? "DATA KURANG" : (counted?.status ?? computeForecastStatus(qty, threshold, null));
+  const recommendedPoQty = missingSo ? null : (counted?.recommendedPoQty ?? fallback.recommendedPoQty);
+  const needQty =
+    counted?.needQty ??
+    (avgDailyQty !== null && avgDailyQty > 0 ? avgDailyQty * plan.daysUntilFollowingArrival : null);
+  const missingNote =
+    row.name === "Otten Premium Blend"
+      ? " belum ada SO. DATA KURANG. Tidak termasuk Filter Coffee (bean TBD). Menunggu SO mingguan pertama."
+      : " belum ada SO. DATA KURANG. Menunggu SO mingguan pertama.";
+  const ottenNote =
+    row.name === "Otten Premium Blend" ? ". Tidak termasuk Filter Coffee (bean TBD)." : "";
+  const poReason = missingSo
+    ? `${basisPrefix(avgDailyQty, row.unit)}${missingNote.trim()}`
+    : `${basisPrefix(avgDailyQty, row.unit)}${counted?.poReason || fallback.poReason}${ottenNote}`;
   return {
     name: row.name,
     unit: row.unit,

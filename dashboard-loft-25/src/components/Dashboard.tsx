@@ -41,6 +41,10 @@ const STATUS_STYLE: Record<StockStatus, { badge: string; bar: string }> = {
     badge: "bg-[#EBF3ED] text-[#4E7A5B] border-[#C9DCCF]",
     bar: "bg-[#7FA98B]",
   },
+  "DATA KURANG": {
+    badge: "bg-[#EEF1EF] text-[#5F6862] border-[#D5DBD7]",
+    bar: "bg-[#C5CDC8]",
+  },
   "BELUM SO": {
     badge: "bg-[#EEF1EF] text-[#5F6862] border-[#D5DBD7]",
     bar: "bg-[#C5CDC8]",
@@ -98,6 +102,7 @@ export function Dashboard() {
       KRITIS: items.filter((item) => item.status === "KRITIS").length,
       "PERLU PO": items.filter((item) => item.status === "PERLU PO").length,
       AMAN: items.filter((item) => item.status === "AMAN").length,
+      "DATA KURANG": items.filter((item) => item.status === "DATA KURANG" || item.status === "BELUM SO").length,
       "BELUM SO": items.filter((item) => item.status === "BELUM SO").length,
     };
   }, [items]);
@@ -178,7 +183,7 @@ export function Dashboard() {
               <KpiCard label="Merah / Kritis" value={counts.KRITIS} tone="kritis" />
               <KpiCard label="Kuning / Perlu PO" value={counts["PERLU PO"]} tone="po" />
               <KpiCard label="Hijau / Aman" value={counts.AMAN} tone="aman" />
-              <KpiCard label="Belum SO" value={counts["BELUM SO"]} tone="belum" />
+              <KpiCard label="Data Kurang" value={counts["DATA KURANG"]} tone="belum" />
             </section>
 
             <section className="mt-4 rounded-2xl border border-[#DCE6DE] bg-white p-3 sm:p-4">
@@ -240,7 +245,7 @@ export function Dashboard() {
                           </div>
                         </td>
                         <td className="px-3 pt-3">
-                          {item.qty === null ? "Belum SO" : formatQty(item.qty, item.unit)}
+                          {item.qty === null ? "belum ada SO" : formatQty(item.qty, item.unit)}
                         </td>
                         <td className="px-3 pt-3">{formatAvgDaily(item.avgDailyOktDesQty, item.unit)}</td>
                         <td className="px-3 pt-3">{formatAvgDaily(item.avgDailyDesQty, item.unit)}</td>
@@ -280,7 +285,7 @@ export function Dashboard() {
                   <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
                     <Metric
                       label="Sisa Berjalan"
-                      value={item.qty === null ? "Belum SO" : formatQty(item.qty, item.unit)}
+                      value={item.qty === null ? "belum ada SO" : formatQty(item.qty, item.unit)}
                     />
                     <Metric
                       label="Rata2 Okt–Des"
