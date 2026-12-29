@@ -2,10 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { json } from "@/lib/http";
 import {
   isOpsGroupMember,
-  isOutletOpsGroupMember,
   opsMembershipRequired,
-  sotoOpsMembershipRequired,
-  type OpsOutlet,
   readInitData,
   telegramAuthRequired,
   verifyTelegramInitData,
@@ -47,22 +44,7 @@ export function hasValidSyncToken(request: Request): boolean {
   return readSyncTokens(request).some((provided) => tokensMatch(provided, expected));
 }
 
-async function requireOpsMember(identity: TelegramIdentity, outlet: OpsOutlet = "LOFT25"): Promise<Response | null> {
-  if (outlet === "SOTO") {
-    if (!sotoOpsMembershipRequired()) return null;
-    try {
-      const member = await isOutletOpsGroupMember("SOTO", identity.id, identity.chatId);
-      if (member == null) {
-        return json({ ok: false, error: "Aplikasi belum siap. ID grup Soto Ops belum diatur." }, 503);
-      }
-      if (!member) {
-        return json({ ok: false, error: "Hanya anggota grup Soto Ops yang bisa isi SO Soto." }, 403);
-      }
-      return null;
-    } catch {
-      return json({ ok: false, error: "Gagal memeriksa anggota grup Soto Ops." }, 503);
-    }
-  }
+async function requireOpsMember(identity: TelegramIdentity): Promise<Response | null> {
   if (!opsMembershipRequired()) return null;
   try {
     const member = await isOpsGroupMember(identity.id, identity.chatId);
@@ -80,7 +62,6 @@ async function requireOpsMember(identity: TelegramIdentity, outlet: OpsOutlet = 
 
 export async function authorizeHistory(
   request: Request,
-  outlet: OpsOutlet = "LOFT25",
 ): Promise<{ ok: true; actor: string } | { ok: false; response: Response }> {
   if (!telegramAuthRequired()) return { ok: true, actor: "local" };
   if (hasValidSyncToken(request)) return { ok: true, actor: "sync" };
@@ -91,14 +72,13 @@ export async function authorizeHistory(
   if (!identity) {
     return { ok: false, response: json({ ok: false, error: "Buka aplikasi ini dari Telegram." }, 401) };
   }
-  const denied = await requireOpsMember(identity, outlet);
+  const denied = await requireOpsMember(identity);
   if (denied) return { ok: false, response: denied };
   return { ok: true, actor: identity.id };
 }
 
 export async function authorizeSubmit(
   request: Request,
-  outlet: OpsOutlet = "LOFT25",
 ): Promise<{ ok: true; identity: TelegramIdentity | null } | { ok: false; response: Response }> {
   if (!telegramAuthRequired()) return { ok: true, identity: null };
   if (!process.env.TELEGRAM_BOT_TOKEN?.trim()) {
@@ -108,7 +88,7 @@ export async function authorizeSubmit(
   if (!identity) {
     return { ok: false, response: json({ ok: false, error: "Buka aplikasi ini dari Telegram." }, 401) };
   }
-  const denied = await requireOpsMember(identity, outlet);
+  const denied = await requireOpsMember(identity);
   if (denied) return { ok: false, response: denied };
   return { ok: true, identity };
 }
