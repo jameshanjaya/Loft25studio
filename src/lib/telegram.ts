@@ -195,3 +195,56 @@ export function verifyTelegramInitData(initData: string): TelegramIdentity | nul
     return null;
   }
 }
+
+// ---------------------------------------------------------------- Soto Oseng
+export type OpsOutlet = "LOFT25" | "SOTO";
+
+function sotoOpsChatId(): string {
+  return normalizeChatId(process.env.TELEGRAM_SOTO_OPS_CHAT_ID ?? "");
+}
+
+/** Membership check for the ops group of one outlet. Loft25 keeps the existing behaviour. */
+export async function isOutletOpsGroupMember(
+  outlet: OpsOutlet,
+  userId: string,
+  launchChatId?: string | null,
+): Promise<boolean | null> {
+  if (outlet !== "SOTO") return isOpsGroupMember(userId, launchChatId);
+  const token = botToken();
+  const configuredChatId = sotoOpsChatId();
+  if (!token || !configuredChatId) return null;
+  if (launchChatId && chatIdsMatch(launchChatId, configuredChatId)) return true;
+  const cacheKey = "soto:" + configuredChatId + ":" + userId;
+  const cached = membershipCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.ok;
+  let sawDefinitiveMiss = false;
+  let sawApiFailure = false;
+  for (const chatId of chatIdCandidates(configuredChatId)) {
+    try {
+      const payload = await telegramGet("getChatMember", { chat_id: chatId, user_id: userId });
+      if (payload.ok) {
+        const ok = memberFromStatus(payload);
+        membershipCache.set(cacheKey, { ok, expiresAt: Date.now() + MEMBERSHIP_TTL_MS });
+        return ok;
+      }
+      const description = (payload.description ?? "").toLowerCase();
+      if (description.includes("user not found") || description.includes("participant_id_invalid")) {
+        sawDefinitiveMiss = true;
+        continue;
+      }
+      sawApiFailure = true;
+    } catch {
+      sawApiFailure = true;
+    }
+  }
+  if (sawDefinitiveMiss && !sawApiFailure) {
+    membershipCache.set(cacheKey, { ok: false, expiresAt: Date.now() + MEMBERSHIP_TTL_MS });
+    return false;
+  }
+  if (sawApiFailure) throw new Error("Telegram membership check failed");
+  return false;
+}
+
+export function sotoOpsMembershipRequired(): boolean {
+  return published() || sotoOpsChatId() !== "";
+}

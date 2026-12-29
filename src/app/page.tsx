@@ -1,5 +1,5 @@
-import { SoApp } from "@/components/SoApp";
+import { OutletSwitch } from "@/components/OutletSwitch";
 
 export default function HomePage() {
-  return <SoApp />;
+  return <OutletSwitch />;
 }

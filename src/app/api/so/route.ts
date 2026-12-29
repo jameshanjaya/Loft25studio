@@ -12,7 +12,7 @@ import {
   type SessionId,
   type SoSubmission,
 } from "@/lib/so";
-import { parseAfterId, parseLimit, validateSubmission } from "@/lib/validate";
+import { parseAfterId, parseLimit, parseOutlet, validateSubmission } from "@/lib/validate";
 
 export const dynamic = "force-dynamic";
 
@@ -127,13 +127,18 @@ export async function GET(request: Request) {
     const limited = rateLimit(`so:get:${clientKey()}`, GET_LIMIT_PER_MINUTE * 5);
     if (!limited.ok) return tooManyRequests(limited.retryAfterSec);
 
-    const auth = await authorizeHistory(request);
+    const url = new URL(request.url);
+    const outlet = parseOutlet(url.searchParams.get("outlet"));
+    if (outlet == null) {
+      return json({ ok: false, error: "Parameter outlet tidak valid." }, 400);
+    }
+
+    const auth = await authorizeHistory(request, outlet);
     if (!auth.ok) return auth.response;
 
     const actorLimited = rateLimit(`so:get:actor:${auth.actor}`, GET_LIMIT_PER_MINUTE);
     if (!actorLimited.ok) return tooManyRequests(actorLimited.retryAfterSec);
 
-    const url = new URL(request.url);
     const limit = parseLimit(url.searchParams.get("limit"));
     const afterId = parseAfterId(url.searchParams.get("after_id"));
     if (limit == null) {
@@ -146,12 +151,12 @@ export async function GET(request: Request) {
     const rows =
       afterId === undefined
         ? await sql<Row>(
-            `select ${SELECT_COLUMNS} from so_submissions order by id desc limit $1`,
-            [limit],
+            `select ${SELECT_COLUMNS} from so_submissions where outlet = $2 order by id desc limit $1`,
+            [limit, outlet],
           )
         : await sql<Row>(
-            `select ${SELECT_COLUMNS} from so_submissions where id > $1 order by id asc limit $2`,
-            [afterId, limit],
+            `select ${SELECT_COLUMNS} from so_submissions where id > $1 and outlet = $3 order by id asc limit $2`,
+            [afterId, limit, outlet],
           );
 
     return json({ ok: true, submissions: rows.map(mapRow) });
@@ -169,7 +174,11 @@ export async function POST(request: Request) {
     const raw = await readJsonBody(request);
     if (!raw.ok) return raw.response;
 
-    const auth = await authorizeSubmit(request);
+    const reqOutlet =
+      raw.body != null && typeof raw.body === "object" && String((raw.body as Record<string, unknown>).outlet ?? "").trim().toUpperCase() === "SOTO"
+        ? "SOTO"
+        : "LOFT25";
+    const auth = await authorizeSubmit(request, reqOutlet);
     if (!auth.ok) return auth.response;
 
     const actorLimited = rateLimit(`so:post:actor:${auth.identity?.id ?? "local"}`, POST_LIMIT_PER_MINUTE);
@@ -207,7 +216,7 @@ export async function POST(request: Request) {
       )
       returning ${SELECT_COLUMNS}`,
       [
-        OUTLET_CODE,
+        data.outlet === "SOTO" ? "SOTO" : OUTLET_CODE,
         data.session,
         data.session_label,
         data.reporter_name,

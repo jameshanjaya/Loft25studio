@@ -1,4 +1,11 @@
 import {
+  SOTO_HARIAN_LABEL,
+  SOTO_MINGGUAN_LABEL,
+  isSotoIntegerUnit,
+  sotoItemsForMode,
+  type SotoModeId,
+} from "./soto";
+import {
   DEFAULT_SESSION,
   EXTRA_UNITS,
   SO_HARIAN_LABEL,
@@ -21,6 +28,7 @@ const MAX_EXTRA = 30;
 const MAX_SESSION_LABEL = 80;
 
 export type ValidatedSo = {
+  outlet?: "LOFT25" | "SOTO";
   session: SessionId;
   session_label: string;
   reporter_name: string;
@@ -130,6 +138,17 @@ export function validateSubmission(body: unknown): { ok: true; data: ValidatedSo
     return { ok: false, error: "ID Telegram tidak valid." };
   }
 
+  if (input.outlet != null && String(input.outlet).trim().toUpperCase() === "SOTO") {
+    const sotoNotes = asOptionalNotes(input.notes);
+    const sotoExtra = input.extra_items ?? [];
+    return validateSotoItems(input, sotoExtra, {
+      session,
+      reporter_name: reporter,
+      telegram_user_id: telegramId,
+      notes: sotoNotes,
+    });
+  }
+
   const mori = asMatchaCount(input, "matcha_mori");
   const hikari = asMatchaCount(input, "matcha_hikari");
   const cup12 = asRequiredNumber(input.cup_12oz_pcs, "integer");
@@ -210,4 +229,71 @@ export function parseAfterId(raw: string | null): number | null | undefined {
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 0) return null;
   return value;
+}
+
+// ---------------------------------------------------------------- Soto Oseng
+export type ValidatedSotoSo = {
+  outlet: "SOTO";
+  session: SessionId;
+  session_label: string;
+  reporter_name: string;
+  telegram_user_id: string | null;
+  items: { name: string; qty: number; unit: string }[];
+  notes: string;
+};
+
+function validateSotoItems(
+  input: Record<string, unknown>,
+  extraRaw: unknown,
+  base: { session: SessionId; reporter_name: string; telegram_user_id: string | null; notes: string | null },
+): { ok: true; data: ValidatedSo } | { ok: false; error: string } {
+  if (base.notes == null) return { ok: false, error: "Catatan terlalu panjang." };
+  const labelRaw = typeof input.session_label === "string" ? input.session_label.trim() : "";
+  const modeRaw = typeof input.mode === "string" ? input.mode.trim().toLowerCase() : "";
+  const mode: SotoModeId = modeRaw === "mingguan" || labelRaw === SOTO_MINGGUAN_LABEL ? "mingguan" : "harian";
+  const session_label = mode === "mingguan" ? SOTO_MINGGUAN_LABEL : SOTO_HARIAN_LABEL;
+  const list = sotoItemsForMode(mode);
+  const rawItems = Array.isArray(input.items) ? input.items : Array.isArray(extraRaw) ? extraRaw : [];
+  if (rawItems.length === 0) return { ok: false, error: "Isi minimal satu item SO Soto." };
+  const byName = new Map(list.map((it) => [it.name, it.unit as string]));
+  const seen = new Set<string>();
+  const items: { name: string; qty: number; unit: string }[] = [];
+  for (const row of rawItems) {
+    if (row == null || typeof row !== "object") return { ok: false, error: "Item SO Soto tidak valid." };
+    const item = row as Record<string, unknown>;
+    const name = typeof item.name === "string" ? item.name.trim() : "";
+    const unit = byName.get(name);
+    if (!unit) return { ok: false, error: "Item tidak ada di daftar SO Soto untuk mode ini." };
+    if (seen.has(name)) return { ok: false, error: "Item SO Soto dobel." };
+    seen.add(name);
+    const qty = asRequiredNumber(item.qty, isSotoIntegerUnit(unit) ? "integer" : "decimal");
+    if (qty == null) return { ok: false, error: name + " harus angka 0 atau lebih." };
+    items.push({ name, qty, unit });
+  }
+  // Stored in the existing Loft25-shaped row: matcha/cup columns are 0, Soto items go to extra_items.
+  const zero = makeMatchaCount(0, 0);
+  return {
+    ok: true,
+    data: {
+      session: base.session,
+      session_label,
+      reporter_name: base.reporter_name,
+      telegram_user_id: base.telegram_user_id,
+      matcha_mori: zero,
+      matcha_hikari: zero,
+      cup_12oz_pcs: 0,
+      cup_22oz_pcs: 0,
+      extra_items: items as unknown as ExtraItem[],
+      notes: base.notes,
+      outlet: "SOTO",
+    } as ValidatedSo,
+  };
+}
+
+/** GET /api/so?outlet= : default LOFT25 (keeps the current Sisca Loft25 poller unchanged). */
+export function parseOutlet(raw: string | null): "LOFT25" | "SOTO" | null {
+  if (raw == null || raw.trim() === "") return "LOFT25";
+  const v = raw.trim().toUpperCase();
+  if (v === "LOFT25" || v === "SOTO") return v;
+  return null;
 }
