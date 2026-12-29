@@ -11,6 +11,8 @@ export type StockItemInput = {
   threshold: number;
   consumption14dQty?: number | null;
   avgDailyQty?: number | null;
+  avgDailyOktDesQty?: number | null;
+  avgDailyDesQty?: number | null;
   forecast7dQty?: number | null;
   buffer3dQty?: number | null;
   targetStock?: number | null;
@@ -31,6 +33,8 @@ export type StockItem = {
   threshold: number;
   consumption14dQty: number | null;
   avgDailyQty: number | null;
+  avgDailyOktDesQty: number | null;
+  avgDailyDesQty: number | null;
   forecast7dQty: number | null;
   buffer3dQty: number | null;
   targetStock: number | null;
@@ -42,6 +46,7 @@ export type StockItem = {
   status: StockStatus;
   orderPack: number | null;
   orderPackLabel: string | null;
+  sortOrder: number;
 };
 
 export const WEEKDAYS = [
@@ -98,6 +103,94 @@ export function coverDays(qty: number | null, forecast7dQty: number | null): num
   return qty / (forecast7dQty / 7);
 }
 
+export function coverDaysFromDaily(qty: number | null, avgDailyQty: number | null): number | null {
+  if (qty === null || avgDailyQty === null || avgDailyQty <= 0) return null;
+  return qty / avgDailyQty;
+}
+
+const LEAD_DAYS = 3;
+const ORDER_MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const ORDER_WEEKDAYS = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+
+type Ymd = { y: number; m: number; d: number };
+
+export type OrderPlan = {
+  orderDayLabel: string;
+  arrivalLabel: string;
+  followingOrderLabel: string;
+  followingArrivalLabel: string;
+  daysUntilArrival: number;
+  daysUntilFollowingArrival: number;
+  summary: string;
+};
+
+function wibYmd(date = new Date()): Ymd {
+  const text = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+  const [y, m, d] = text.split("-").map(Number);
+  return { y, m, d };
+}
+
+function utcNoon(ymd: Ymd): Date {
+  return new Date(Date.UTC(ymd.y, ymd.m - 1, ymd.d, 12));
+}
+
+function addDays(ymd: Ymd, days: number): Ymd {
+  const next = new Date(utcNoon(ymd).getTime() + days * 86_400_000);
+  return { y: next.getUTCFullYear(), m: next.getUTCMonth() + 1, d: next.getUTCDate() };
+}
+
+function weekdayIndex(ymd: Ymd): number {
+  return utcNoon(ymd).getUTCDay();
+}
+
+function daysBetween(from: Ymd, to: Ymd): number {
+  return Math.round((utcNoon(to).getTime() - utcNoon(from).getTime()) / 86_400_000);
+}
+
+function formatOrderDate(ymd: Ymd): string {
+  return `${ORDER_WEEKDAYS[weekdayIndex(ymd)]} ${ymd.d} ${ORDER_MONTHS[ymd.m - 1]}`;
+}
+
+function isOrderDay(ymd: Ymd): boolean {
+  const day = weekdayIndex(ymd);
+  return day === 1 || day === 4;
+}
+
+export function orderPlan(now = new Date()): OrderPlan {
+  const today = wibYmd(now);
+  let order = today;
+  if (!isOrderDay(today)) {
+    for (let step = 1; step <= 7; step += 1) {
+      const candidate = addDays(today, step);
+      if (isOrderDay(candidate)) {
+        order = candidate;
+        break;
+      }
+    }
+  }
+  const arrival = addDays(order, LEAD_DAYS);
+  const followingOrder = addDays(order, weekdayIndex(order) === 1 ? 3 : 4);
+  const followingArrival = addDays(followingOrder, LEAD_DAYS);
+  const orderDayLabel = formatOrderDate(order);
+  const arrivalLabel = formatOrderDate(arrival);
+  const followingOrderLabel = formatOrderDate(followingOrder);
+  const followingArrivalLabel = formatOrderDate(followingArrival);
+  return {
+    orderDayLabel,
+    arrivalLabel,
+    followingOrderLabel,
+    followingArrivalLabel,
+    daysUntilArrival: daysBetween(today, arrival),
+    daysUntilFollowingArrival: daysBetween(today, followingArrival),
+    summary: `Order ${orderDayLabel}, datang paling lambat ${arrivalLabel}; harus cukup s/d PO ${followingOrderLabel} datang ${followingArrivalLabel}`,
+  };
+}
+
 export function computeForecastStatus(
   qty: number | null,
   threshold: number,
@@ -112,43 +205,103 @@ export function computeForecastStatus(
   return computeStatus(qty, threshold);
 }
 
-export function recommendCountedPo(input: {
+export const CUP_MIN_ORDER_QTY = 500;
+
+export type PurchasePack = {
+  size: number;
+  unitLabel: "pack" | "dus" | "botol" | "jerigen" | "pcs";
+  dusPacks?: number;
+};
+
+export const PURCHASE_PACKS: Record<string, PurchasePack> = {
+  "Matcha Mori": { size: 500, unitLabel: "pack" },
+  "Matcha Hikari": { size: 500, unitLabel: "pack" },
+  "Cup 12oz": { size: 500, unitLabel: "pcs" },
+  "Cup 22oz": { size: 500, unitLabel: "pcs" },
+  "Susu UHT Greenfields": { size: 980, unitLabel: "pack", dusPacks: 12 },
+  Oatside: { size: 980, unitLabel: "pack", dusPacks: 6 },
+  Crimeria: { size: 980, unitLabel: "pack" },
+  "Milac Whipping Cream": { size: 980, unitLabel: "pack" },
+  "Pistachio Paste": { size: 980, unitLabel: "pack" },
+  "Pistachio Delifru": { size: 980, unitLabel: "botol" },
+  "Ube Powder": { size: 980, unitLabel: "pack" },
+  "Ube Puree": { size: 980, unitLabel: "botol" },
+  "Lady Finger": { size: 24, unitLabel: "pack" },
+  "Sugar Syrup": { size: 2870, unitLabel: "jerigen" },
+  "Corn Flakes": { size: 275, unitLabel: "dus" },
+  "Corn Powder": { size: 500, unitLabel: "pack" },
+  "Corn Syrup": { size: 735, unitLabel: "botol" },
+};
+
+export function isCupItem(name: string): boolean {
+  return name === "Cup 12oz" || name === "Cup 22oz";
+}
+
+export function purchasePack(name: string): PurchasePack | null {
+  return PURCHASE_PACKS[name] ?? null;
+}
+
+export function formatPurchasePo(name: string, qty: number, unit: string): string {
+  if (isCupItem(name)) {
+    return `${formatQty(qty, "pcs")} (min order 500)`;
+  }
+  const pack = purchasePack(name);
+  if (!pack || pack.size <= 0) return formatQty(qty, unit);
+  const count = Math.round(qty / pack.size);
+  const qtyLabel = formatQty(qty, unit);
+  if (pack.dusPacks && count >= pack.dusPacks) {
+    const dus = Math.floor(count / pack.dusPacks);
+    const rest = count % pack.dusPacks;
+    const dusNote = rest === 0 ? `${dus} dus` : `${dus} dus + ${rest} pack`;
+    return `${count} pack (${dusNote}) ≈ ${qtyLabel}`;
+  }
+  return `${count} ${pack.unitLabel} ≈ ${qtyLabel}`;
+}
+
+export function recommendOrderPo(input: {
+  name: string;
   qty: number | null;
   incomingQty: number;
-  threshold: number;
-  forecast7dQty: number | null;
-  buffer3dQty: number | null;
+  avgDailyQty: number | null;
   orderPack: number | null;
   orderPackLabel: string | null;
   unit: string;
-}): { recommendedPoQty: number | null; poReason: string } | null {
-  if (input.qty === null || input.forecast7dQty === null || input.forecast7dQty <= 0) {
+  plan: OrderPlan;
+}): { recommendedPoQty: number; needQty: number; poReason: string; status: StockStatus } | null {
+  if (input.qty === null || input.avgDailyQty === null || input.avgDailyQty <= 0) {
     return null;
   }
-  const buffer = input.buffer3dQty ?? 0;
-  const target = Math.max(input.forecast7dQty + input.threshold, input.forecast7dQty + buffer);
-  const available = input.qty + input.incomingQty;
-  const need = Math.max(0, target - available);
-  const pack = input.orderPack && input.orderPack > 0 ? input.orderPack : 1;
-  const recommendedPoQty = need === 0 ? 0 : Math.ceil(need / pack) * pack;
-  const status = computeForecastStatus(input.qty, input.threshold, input.forecast7dQty);
-  const cover = coverDays(input.qty, input.forecast7dQty);
-  const forecastLabel = formatQty(input.forecast7dQty, input.unit);
-  const thresholdLabel = formatQty(input.threshold, input.unit);
-  const poLabel = formatQty(recommendedPoQty, input.unit);
-  const packNote =
-    input.orderPackLabel && recommendedPoQty > 0
-      ? ` (${Math.round(recommendedPoQty / pack)} ${input.orderPackLabel})`
-      : "";
+  const cup = isCupItem(input.name);
+  const catalog = purchasePack(input.name);
+  const needQty = input.avgDailyQty * input.plan.daysUntilFollowingArrival;
+  const rawNeed = Math.max(0, needQty - input.qty - input.incomingQty);
+  const pack = cup
+    ? CUP_MIN_ORDER_QTY
+    : catalog?.size ?? (input.orderPack && input.orderPack > 0 ? input.orderPack : 1);
+  const recommendedPoQty = rawNeed === 0 ? 0 : Math.ceil(rawNeed / pack) * pack;
+  const cover = coverDaysFromDaily(input.qty, input.avgDailyQty);
+  const status: StockStatus =
+    cover !== null && cover < input.plan.daysUntilArrival
+      ? "KRITIS"
+      : recommendedPoQty > 0
+        ? "PERLU PO"
+        : "AMAN";
   const urgency =
     cover !== null && cover < 1
       ? "Habis hari ini. "
       : status === "KRITIS"
-        ? "Sisa kritis. "
+        ? "Sisa habis sebelum barang datang. "
         : "";
+  const cupNote = cup ? " min order 500." : "";
+  const poLabel =
+    recommendedPoQty > 0
+      ? formatPurchasePo(input.name, recommendedPoQty, input.unit)
+      : formatQty(0, input.unit);
   return {
     recommendedPoQty,
-    poReason: `${urgency}Kebutuhan 7h ${forecastLabel}; target jaga threshold ${thresholdLabel} → PO ${poLabel}${packNote}`,
+    needQty,
+    status,
+    poReason: `${urgency}${input.plan.summary}.${cupNote} Kebutuhan ${formatQty(needQty, input.unit)} → PO ${poLabel}`,
   };
 }
 
@@ -204,6 +357,22 @@ export function formatQty(value: number, unit: string): string {
 export function formatPoQty(value: number | null, unit: string, status: StockStatus): string {
   if (value === null || (status === "AMAN" && value === 0)) return "-";
   return formatQty(value, unit);
+}
+
+export function formatPoPacks(item: {
+  name: string;
+  unit: string;
+  recommendedPoQty: number | null;
+  status: StockStatus;
+}): string | null {
+  if (item.recommendedPoQty === null || item.recommendedPoQty <= 0) return null;
+  if (item.status === "AMAN" && item.recommendedPoQty === 0) return null;
+  return formatPurchasePo(item.name, item.recommendedPoQty, item.unit);
+}
+
+export function formatAvgDaily(value: number | null, unit: string): string {
+  if (value === null) return "—";
+  return `${formatQty(value, unit)}/hari`;
 }
 
 export function formatCoverDays(value: number | null): string {

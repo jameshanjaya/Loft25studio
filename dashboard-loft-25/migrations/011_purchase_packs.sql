@@ -1,0 +1,10 @@
+update stock_items set order_pack = 500, order_pack_label = 'pack 500 gr' where name in ('Matcha Mori', 'Matcha Hikari');
+update stock_items set order_pack = 500, order_pack_label = 'min 500 pcs' where name in ('Cup 12oz', 'Cup 22oz');
+update stock_items set order_pack = 980, order_pack_label = 'pack 980 ml' where name in ('Susu UHT Greenfields', 'Oatside', 'Crimeria', 'Milac Whipping Cream');
+update stock_items set order_pack = 980, order_pack_label = 'pack 980 gr' where name in ('Pistachio Paste', 'Ube Powder');
+update stock_items set order_pack = 980, order_pack_label = 'botol 980 gr' where name in ('Pistachio Delifru', 'Ube Puree');
+update stock_items set order_pack = 24, order_pack_label = 'pack 24 pcs' where name = 'Lady Finger';
+update stock_items set order_pack = 2870, order_pack_label = 'jerigen 2.870 gr' where name = 'Sugar Syrup';
+update stock_items set order_pack = 275, order_pack_label = 'dus 275 gr' where name = 'Corn Flakes';
+update stock_items set order_pack = 500, order_pack_label = 'pack 500 gr' where name = 'Corn Powder';
+update stock_items set order_pack = 735, order_pack_label = 'botol 735 ml' where name = 'Corn Syrup';

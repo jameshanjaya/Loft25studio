@@ -1,15 +1,18 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { PO_BASIS_NOTE } from "@/lib/poBasis";
 import {
   WEEKDAYS,
+  formatAvgDaily,
   formatCoverDays,
-  formatPoQty,
+  formatPoPacks,
   formatQty,
   formatShiftRange,
   needsPo,
   statusRank,
   wibWeekday,
+  type OrderPlan,
   type ShiftEntry,
   type StockItem,
   type StockStatus,
@@ -18,6 +21,7 @@ import {
 type Snapshot = {
   updatedAtWib: string;
   posWindowNote: string;
+  orderPlan?: OrderPlan;
   items: StockItem[];
   shifts: ShiftEntry[];
 };
@@ -109,13 +113,13 @@ export function Dashboard() {
       .sort((a, b) => {
         const rank = statusRank(a.status) - statusRank(b.status);
         if (rank !== 0) return rank;
-        return a.name.localeCompare(b.name, "id");
+        return a.sortOrder - b.sortOrder;
       });
   }, [items, poOnly, query]);
 
   return (
     <div className="min-h-screen bg-[#F7FAF7] text-[#243028]">
-      <header className="sticky top-0 z-20 border-b border-[#DCE6DE] bg-[#F7FAF7]/95 backdrop-blur">
+      <header className="sticky top-0 z-20 border-b border-[#DCE6DE] bg-[#F7FAF7]">
         <div className="mx-auto flex max-w-6xl items-start justify-between gap-3 px-4 py-4 sm:px-6">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#4E7A5B]">
@@ -162,16 +166,20 @@ export function Dashboard() {
 
         {tab === "stok" ? (
           <>
+            {snapshot?.orderPlan ? (
+              <p className="mb-2 text-xs font-medium leading-5 text-[#243028]">
+                {snapshot.orderPlan.summary}
+              </p>
+            ) : null}
+            <p className="mb-3 text-xs leading-5 text-[#5D6B62]">
+              {snapshot?.posWindowNote ?? PO_BASIS_NOTE}
+            </p>
             <section className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <KpiCard label="Merah / Kritis" value={counts.KRITIS} tone="kritis" />
               <KpiCard label="Kuning / Perlu PO" value={counts["PERLU PO"]} tone="po" />
               <KpiCard label="Hijau / Aman" value={counts.AMAN} tone="aman" />
               <KpiCard label="Belum SO" value={counts["BELUM SO"]} tone="belum" />
             </section>
-
-            {snapshot?.posWindowNote ? (
-              <p className="mt-3 text-xs leading-5 text-[#5D6B62]">{snapshot.posWindowNote}</p>
-            ) : null}
 
             <section className="mt-4 rounded-2xl border border-[#DCE6DE] bg-white p-3 sm:p-4">
               <label className="block">
@@ -184,7 +192,11 @@ export function Dashboard() {
                 />
               </label>
               <div className="mt-3 flex items-center justify-between gap-3">
-                <p className="text-xs text-[#5D6B62]">{visible.length} item tampil</p>
+                <p className="text-xs text-[#5D6B62]">
+                  {poOnly || query.trim()
+                    ? `${visible.length} item tampil`
+                    : `${visible.length} item tampil · semua status, termasuk AMAN`}
+                </p>
                 <button
                   type="button"
                   onClick={() => setPoOnly((value) => !value)}
@@ -199,13 +211,15 @@ export function Dashboard() {
               </div>
             </section>
 
-            <section className="mt-4 hidden overflow-hidden rounded-2xl border border-[#DCE6DE] bg-white md:block">
-              <table className="w-full table-fixed text-left text-sm">
+            <section className="mt-4 hidden overflow-x-auto rounded-2xl border border-[#DCE6DE] bg-white md:block">
+              <table className="w-full min-w-[1080px] text-left text-sm">
                 <thead className="bg-[#EBF3ED] text-xs uppercase tracking-wide text-[#4E7A5B]">
                   <tr>
-                    <th className="w-[22%] px-4 py-3 font-semibold">Nama Item</th>
+                    <th className="px-4 py-3 font-semibold">Nama Item</th>
                     <th className="px-3 py-3 font-semibold">Sisa Berjalan</th>
-                    <th className="px-3 py-3 font-semibold">Forecast 7h</th>
+                    <th className="px-3 py-3 font-semibold">Rata2 Okt–Des</th>
+                    <th className="px-3 py-3 font-semibold">Rata2 Des</th>
+                    <th className="px-3 py-3 font-semibold">Kebutuhan PO</th>
                     <th className="px-3 py-3 font-semibold">Cover</th>
                     <th className="px-3 py-3 font-semibold">Masuk</th>
                     <th className="px-3 py-3 font-semibold">Threshold</th>
@@ -228,6 +242,8 @@ export function Dashboard() {
                         <td className="px-3 pt-3">
                           {item.qty === null ? "Belum SO" : formatQty(item.qty, item.unit)}
                         </td>
+                        <td className="px-3 pt-3">{formatAvgDaily(item.avgDailyOktDesQty, item.unit)}</td>
+                        <td className="px-3 pt-3">{formatAvgDaily(item.avgDailyDesQty, item.unit)}</td>
                         <td className="px-3 pt-3">
                           {item.forecast7dQty === null
                             ? "—"
@@ -238,15 +254,12 @@ export function Dashboard() {
                         <td className="px-3 pt-3">{formatQty(item.threshold, item.unit)}</td>
                         <td className="px-3 pt-3">
                           <p className="font-medium">
-                            {formatPoQty(item.recommendedPoQty, item.unit, item.status)}
+                            {formatPoPacks(item) ?? (item.recommendedPoQty === null ? "—" : "-")}
                           </p>
-                          {item.recommendedPoIsWeeklyBaseline ? (
-                            <p className="mt-1 text-[11px] text-[#5D6B62]">Baseline 7 hari</p>
-                          ) : null}
                         </td>
                       </tr>
                       <tr>
-                        <td className="px-4 pb-3 pt-2 text-xs leading-5 text-[#5D6B62]" colSpan={7}>
+                        <td className="px-4 pb-3 pt-2 text-xs leading-5 text-[#5D6B62]" colSpan={9}>
                           <span className="font-medium text-[#4E7A5B]">Alasan: </span>
                           {item.poReason}
                         </td>
@@ -270,7 +283,12 @@ export function Dashboard() {
                       value={item.qty === null ? "Belum SO" : formatQty(item.qty, item.unit)}
                     />
                     <Metric
-                      label="Forecast 7h"
+                      label="Rata2 Okt–Des"
+                      value={formatAvgDaily(item.avgDailyOktDesQty, item.unit)}
+                    />
+                    <Metric label="Rata2 Des" value={formatAvgDaily(item.avgDailyDesQty, item.unit)} />
+                    <Metric
+                      label="Kebutuhan PO"
                       value={
                         item.forecast7dQty === null ? "—" : formatQty(item.forecast7dQty, item.unit)
                       }
@@ -287,7 +305,7 @@ export function Dashboard() {
                       {poLabel(item)}
                     </p>
                     <p className="mt-1 text-sm font-semibold">
-                      {formatPoQty(item.recommendedPoQty, item.unit, item.status)}
+                      {formatPoPacks(item) ?? (item.recommendedPoQty === null ? "—" : "-")}
                     </p>
                     <p className="mt-2 text-[11px] uppercase tracking-wide text-[#5D6B62]">Alasan</p>
                     <p className="mt-1 text-xs leading-5 text-[#5D6B62]">{item.poReason}</p>

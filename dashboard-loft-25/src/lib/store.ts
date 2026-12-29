@@ -1,11 +1,16 @@
 import { sql, withTransaction } from "@/lib/db";
+import { PO_BASIS_NOTE, PO_USAGE_BASIS, basisIsDes, poUsageLabel } from "@/lib/poBasis";
 import {
   computeForecastStatus,
-  coverDays,
+  coverDaysFromDaily,
   defaultPoAdvice,
+  formatQty,
   formatWib,
-  recommendCountedPo,
+  orderPlan,
+  purchasePack,
+  recommendOrderPo,
   toNumber,
+  type OrderPlan,
   type ShiftEntry,
   type StockItem,
   type StockItemInput,
@@ -24,6 +29,8 @@ type ItemRow = {
   threshold: string | number;
   consumption_14d_qty: string | number | null;
   avg_daily_qty: string | number | null;
+  avg_daily_okt_des_qty: string | number | null;
+  avg_daily_des_qty: string | number | null;
   forecast_7d_qty: string | number | null;
   buffer_3d_qty: string | number | null;
   target_stock: string | number | null;
@@ -47,35 +54,47 @@ type ShiftRow = {
   week_label: string | null;
 };
 
-const DEFAULT_POS_NOTE =
-  "Rata-rata harian 1 Okt–31 Okt, 31 hari. POS item hanya sampai 31 Okt; Nov–28 Des belum ada ekspor. GoFood/Grab tanpa qty item. Matcha signature & latte pakai resep oatmilk 40/60 ml. Stok SO 29 Des 20.48 WIB.";
+const DEFAULT_POS_NOTE = PO_BASIS_NOTE;
 
-function basisPrefix(note: string, forecast7dQty: number | null): string {
-  if (forecast7dQty === null || forecast7dQty <= 0) return "Tanpa data pemakaian. ";
-  const first = note.split(". ")[0]?.trim();
-  return first ? `${first}. ` : "";
+const ITEM_COLUMNS = `name, category, unit, qty, incoming_qty, threshold,
+            consumption_14d_qty, avg_daily_qty, avg_daily_okt_des_qty, avg_daily_des_qty, forecast_7d_qty, buffer_3d_qty,
+            target_stock, raw_need_qty, recommended_po_qty, recommended_po_is_weekly_baseline,
+            po_reason, status, order_pack, order_pack_label, sort_order`;
+
+function selectedAvgDaily(row: ItemRow): number | null {
+  const oktDes = toNumber(row.avg_daily_okt_des_qty) ?? toNumber(row.avg_daily_qty);
+  const des = toNumber(row.avg_daily_des_qty);
+  return basisIsDes() ? des : oktDes;
 }
 
-function mapItem(row: ItemRow, posWindowNote: string): StockItem {
+function basisPrefix(avgDailyQty: number | null, unit: string): string {
+  if (avgDailyQty === null || avgDailyQty <= 0) return "Tanpa data pemakaian. ";
+  return `${poUsageLabel()} ${formatQty(avgDailyQty, unit)}/hari. `;
+}
+
+function mapItem(row: ItemRow, plan: OrderPlan): StockItem {
   const qty = toNumber(row.qty);
   const threshold = toNumber(row.threshold) ?? 0;
   const incomingQty = toNumber(row.incoming_qty) ?? 0;
-  const forecast7dQty = toNumber(row.forecast_7d_qty);
-  const status = computeForecastStatus(qty, threshold, forecast7dQty);
-  const counted = recommendCountedPo({
+  const avgDailyOktDesQty = toNumber(row.avg_daily_okt_des_qty) ?? toNumber(row.avg_daily_qty);
+  const avgDailyDesQty = toNumber(row.avg_daily_des_qty);
+  const avgDailyQty = selectedAvgDaily(row);
+  const counted = recommendOrderPo({
+    name: row.name,
     qty,
     incomingQty,
-    threshold,
-    forecast7dQty,
-    buffer3dQty: toNumber(row.buffer_3d_qty),
+    avgDailyQty,
     orderPack: toNumber(row.order_pack),
     orderPackLabel: row.order_pack_label,
     unit: row.unit,
+    plan,
   });
-  const fallback =
-    counted ?? defaultPoAdvice(qty, threshold, forecast7dQty, toNumber(row.order_pack));
+  const catalogPack = purchasePack(row.name);
+  const fallback = counted ?? defaultPoAdvice(qty, threshold, null, catalogPack?.size ?? toNumber(row.order_pack));
+  const status = qty === null ? "BELUM SO" : (counted?.status ?? computeForecastStatus(qty, threshold, null));
   const recommendedPoQty = counted?.recommendedPoQty ?? fallback.recommendedPoQty;
-  const poReason = `${basisPrefix(posWindowNote, forecast7dQty)}${counted?.poReason || fallback.poReason}`;
+  const needQty = counted?.needQty ?? null;
+  const poReason = `${basisPrefix(avgDailyQty, row.unit)}${counted?.poReason || fallback.poReason}`;
   return {
     name: row.name,
     unit: row.unit,
@@ -83,18 +102,22 @@ function mapItem(row: ItemRow, posWindowNote: string): StockItem {
     incomingQty,
     threshold,
     consumption14dQty: toNumber(row.consumption_14d_qty),
-    avgDailyQty: toNumber(row.avg_daily_qty),
-    forecast7dQty,
+    avgDailyQty,
+    avgDailyOktDesQty,
+    avgDailyDesQty,
+    forecast7dQty: needQty,
     buffer3dQty: toNumber(row.buffer_3d_qty),
-    targetStock: toNumber(row.target_stock),
-    rawNeedQty: toNumber(row.raw_need_qty),
-    coverDays: coverDays(qty, forecast7dQty),
+    targetStock: needQty,
+    rawNeedQty:
+      needQty === null || qty === null ? null : Math.max(0, needQty - qty - incomingQty),
+    coverDays: coverDaysFromDaily(qty, avgDailyQty),
     recommendedPoQty,
     recommendedPoIsWeeklyBaseline: Boolean(row.recommended_po_is_weekly_baseline),
     poReason,
     status,
-    orderPack: toNumber(row.order_pack),
+    orderPack: catalogPack?.size ?? toNumber(row.order_pack),
     orderPackLabel: row.order_pack_label,
+    sortOrder: row.sort_order,
   };
 }
 
@@ -114,6 +137,8 @@ function mapShift(row: ShiftRow): ShiftEntry {
 export async function readStock(): Promise<{
   updatedAtWib: string;
   posWindowNote: string;
+  poBasis: typeof PO_USAGE_BASIS;
+  orderPlan: OrderPlan;
   items: StockItem[];
   shifts: ShiftEntry[];
 }> {
@@ -121,10 +146,7 @@ export async function readStock(): Promise<{
     "select updated_at, pos_window_note from stock_meta where id = 1",
   );
   const rows = await sql<ItemRow>(
-    `select name, category, unit, qty, incoming_qty, threshold,
-            consumption_14d_qty, avg_daily_qty, forecast_7d_qty, buffer_3d_qty,
-            target_stock, raw_need_qty, recommended_po_qty, recommended_po_is_weekly_baseline,
-            po_reason, status, order_pack, order_pack_label, sort_order
+    `select ${ITEM_COLUMNS}
      from stock_items order by sort_order asc, name asc`,
   );
   const shifts = await sql<ShiftRow>(
@@ -132,11 +154,13 @@ export async function readStock(): Promise<{
      from staff_shifts order by sort_order asc, id asc`,
   );
   const updated = meta[0]?.updated_at ? new Date(meta[0].updated_at) : new Date();
-  const posWindowNote = meta[0]?.pos_window_note?.trim() || DEFAULT_POS_NOTE;
+  const plan = orderPlan();
   return {
     updatedAtWib: formatWib(updated),
-    posWindowNote,
-    items: rows.map((row) => mapItem(row, posWindowNote)),
+    posWindowNote: PO_BASIS_NOTE,
+    poBasis: PO_USAGE_BASIS,
+    orderPlan: plan,
+    items: rows.map((row) => mapItem(row, plan)),
     shifts: shifts.map(mapShift),
   };
 }
@@ -149,16 +173,11 @@ export type SoRow = {
 
 export async function applySoRows(rows: SoRow[], updatedAt?: Date): Promise<void> {
   await withTransaction(async (query) => {
-    const meta = await query<{ pos_window_note: string | null }>(
-      "select pos_window_note from stock_meta where id = 1",
-    );
-    const posWindowNote = meta[0]?.pos_window_note?.trim() || DEFAULT_POS_NOTE;
+    const posWindowNote = PO_BASIS_NOTE;
+    const plan = orderPlan();
     for (const row of rows) {
       const existing = await query<ItemRow>(
-        `select name, category, unit, qty, incoming_qty, threshold,
-                consumption_14d_qty, avg_daily_qty, forecast_7d_qty, buffer_3d_qty,
-                target_stock, raw_need_qty, recommended_po_qty, recommended_po_is_weekly_baseline,
-                po_reason, status, order_pack, order_pack_label, sort_order
+        `select ${ITEM_COLUMNS}
          from stock_items where lower(name) = lower($1)`,
         [row.name],
       );
@@ -173,7 +192,7 @@ export async function applySoRows(rows: SoRow[], updatedAt?: Date): Promise<void
           qty: row.qty,
           incoming_qty: incomingQty,
         },
-        posWindowNote,
+        plan,
       );
       await query(
         `update stock_items
@@ -218,10 +237,10 @@ export async function applySync(input: {
         await query(
           `insert into stock_items
             (name, category, unit, qty, incoming_qty, threshold,
-             consumption_14d_qty, avg_daily_qty, forecast_7d_qty, buffer_3d_qty,
+             consumption_14d_qty, avg_daily_qty, avg_daily_okt_des_qty, avg_daily_des_qty, forecast_7d_qty, buffer_3d_qty,
              target_stock, raw_need_qty, recommended_po_qty, recommended_po_is_weekly_baseline,
              po_reason, status, order_pack, order_pack_label, sort_order)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
           [
             item.name,
             item.category ?? "",
@@ -230,7 +249,9 @@ export async function applySync(input: {
             item.incomingQty,
             item.threshold,
             item.consumption14dQty ?? null,
-            item.avgDailyQty ?? null,
+            item.avgDailyQty ?? item.avgDailyOktDesQty ?? null,
+            item.avgDailyOktDesQty ?? item.avgDailyQty ?? null,
+            item.avgDailyDesQty ?? null,
             item.forecast7dQty ?? null,
             item.buffer3dQty ?? null,
             item.targetStock ?? null,
