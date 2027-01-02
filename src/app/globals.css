@@ -160,6 +160,13 @@ h2 { font-size: 18px; }
 
 .meta-grid strong { font-size: 15px; }
 
+.decimal-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 .item-list, .extras, .history { display: grid; gap: 12px; }
 
 .item-row, .field {

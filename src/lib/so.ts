@@ -305,8 +305,9 @@ export function formatWibDisplay(date = new Date()): { date: string; time: strin
 }
 
 export function parseDecimal(raw: string): number | null {
-  const normalized = raw.trim().replace(",", ".");
+  const normalized = raw.trim().replace(/,/g, ".");
   if (normalized === "" || !/^\d+(\.\d+)?$/.test(normalized)) return null;
+  if ((normalized.match(/\./g) ?? []).length > 1) return null;
   const value = Number(normalized);
   if (!Number.isFinite(value) || value < 0 || value > 1_000_000) return null;
   return Math.round(value * 1000) / 1000;

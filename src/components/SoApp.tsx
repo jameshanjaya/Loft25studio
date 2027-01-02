@@ -518,6 +518,8 @@ export function SoApp() {
             </div>
           </div>
 
+          <p className="decimal-note">Kalau koma pakai titik (.) — contoh 1.5</p>
+
           <section className="item-list">
             <h2>4 Item Wajib Loft25</h2>
             {MATCHA_ITEMS.map((item) => {
